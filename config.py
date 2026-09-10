@@ -186,7 +186,7 @@ def get_parser():
         default=True,
         help="Enable activation checkpointing for decoder. [default: True]",
     )
-    parser.add_argument("--wnb_entity", type=str, default="esfm", help="W&B entity name")
+    parser.add_argument("--wnb_entity", type=str, default="trentini-leonardo-eth-z-rich", help="W&B entity name")
     parser.add_argument("--wnb_project", type=str, default="esfm_era5", help="W&B project name")
     parser.add_argument("--wnb_name", type=str, default="", help="W&B run name")
     parser.add_argument("--wnb_id", type=str, default=None, help="W&B run id")
@@ -212,6 +212,16 @@ def get_parser():
     parser.add_argument("--kernel_crps_weight", type=float, default=0.0, help="kernel_crps_weight")
     parser.add_argument("--almost_fair_crps_alpha", type=float, default=1.0, help="alpha parameter [0, 1] for almost fair crps loss. If 1.0, it's fair crps. If 0.95, it's afCRPS from AIFS-CRPS. [default: 1.0]")
     parser.add_argument("--stats_loss_weight", type=float, default=0.0, help="nll_wstats_loss_weighteight")
+    parser.add_argument("--physics_loss_weight", type=float, default=0.0, help="Target weight for the ZWD physics self-consistency loss (integrated q/t/msl vs predicted zwd head). 0 disables it. [default: 0.0]")
+    parser.add_argument("--physics_loss_warmup_steps", type=int, default=0, help="Linearly ramp the physics loss weight from 0 to its target over this many global steps. 0 = constant from the start. [default: 0]")
+    parser.add_argument("--physics_loss_log_only", action=argparse.BooleanOptionalAction, default=False, help="Compute and log the ZWD physics consistency/bias diagnostics without adding them to the loss. Use on baselines for a fair counterfactual. [default: False]")
+    parser.add_argument("--physics_detach_zwd", action=argparse.BooleanOptionalAction, default=False, help="Detach the predicted zwd head in the physics consistency residual so the constraint only trains the q/t/msl profile (zwd acts as a fixed teacher). Protects the directly-supervised zwd head and isolates debiasing onto q. [default: False]")
+    parser.add_argument("--physics_land_only", action=argparse.BooleanOptionalAction, default=False, help="Restrict the ZWD physics residual to land cells (lsm > 0.5). The ZWDX label over ocean is unconstrained extrapolation rather than observation, so the constraint should not be trained there. Applied as a reduction weight, so the logged consistency/bias become land-only means. [default: False]")
+    parser.add_argument("--physics_zwd_offset_mm", type=float, default=0.0, help="Subtract this constant [mm] from the ZWD consistency residual, i.e. target (zwd_int - zwd_pred) = offset instead of 0. Set to the Step-1 reference offset r = I(q_ERA5) - ZWDX (+3.66 mm on land) to stop the constraint fighting the MAE loss over a constant mean shift that q must otherwise absorb alone. The loss then teaches the *structure* of the GNSS correction rather than its level. 0 = original behaviour. [default: 0.0]")
+    parser.add_argument("--physics_reduced_k2", action=argparse.BooleanOptionalAction, default=False, help="Integrate N_wet with the reduced refractivity constant k2' = k2 - (Mw/Md)*k1 (~22.13 K/hPa) instead of the full k2 (70.4). k2' is the constant that matches a GNSS ZWD defined as ZTD minus a ZHD computed from *total* surface pressure, which is how operational GNSS ZWD (and therefore the ZWDX label) is produced. Full k2 inflates the integral by ~3.3%, i.e. ~5 mm globally. Off by default so every existing run stays reproducible; a run with this on needs --physics_zwd_offset_mm re-measured, since the +3.66 mm land offset was measured under full k2. [default: False]")
+    parser.add_argument("--physics_zwd_offset_anneal_steps", type=int, default=0, help="Linearly anneal --physics_zwd_offset_mm from its full value down to 0 over this many global steps, so q absorbs the reference offset gradually instead of from the first post-warmup step. 0 = hold the offset constant for the whole run. [default: 0]")
+    parser.add_argument("--val_check_interval", type=int, default=None, help="Run validation every N training batches instead of once per epoch. None keeps the historical once-per-epoch behaviour (which yields a single validation point on runs stopped mid-epoch). [default: None]")
+    parser.add_argument("--limit_val_batches", type=int, default=None, help="Cap each validation pass at N batches. Use with --val_check_interval to keep frequent validation affordable so the training-step budget stays comparable with earlier runs. None = full validation set. [default: None]")
     parser.add_argument("--latitude_weight", action=argparse.BooleanOptionalAction, default=True, help="Whether to use latitude_weight [default: True]",)
     parser.add_argument(
         "--use_legacy_tails",

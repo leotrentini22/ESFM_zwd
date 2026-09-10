@@ -3,6 +3,7 @@ aurora/_version.py
 
 # Byte-compiled files
 *.pyc
+__pycache__/
 
 # Virtual environments
 venv
@@ -24,6 +25,22 @@ docs/readme.rst
 .coverage
 cover
 htmlcov
+.pytest_cache/
+
+# SLURM job output and trainer logs
+logs/
+lightning_logs/
+
+# Dataset index caches (regenerated on demand by utils/dataset.py)
+utils/forecast_pairs_*.pkl
+utils/station_pairs_*.pkl
+utils/station_centers_*.pkl
+
+# Offline analysis outputs (plots/stats written next to the postprocess scripts)
+scripts/postprocess/step2c*/
+
+# Backups written by the log_dir path-rewrite helper
+.path_update_backups/
 
 # Other
 .DS_Store

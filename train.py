@@ -453,6 +453,12 @@ def main():
         crps_weight=args.crps_weight,
         kernel_crps_weight=args.kernel_crps_weight,
         stats_loss_weight=args.stats_loss_weight,
+        physics_loss_weight=args.physics_loss_weight,
+        physics_loss_log_only=args.physics_loss_log_only,
+        physics_detach_zwd=args.physics_detach_zwd,
+        physics_land_only=args.physics_land_only,
+        physics_zwd_offset_mm=args.physics_zwd_offset_mm,
+        physics_reduced_k2=args.physics_reduced_k2,
         kill_if_nan_in_preds= args.kill_on_nan_detection,
         surf_var_weights=surf_var_weights,
         atmos_var_weights=atmos_var_weights,
@@ -618,6 +624,38 @@ def main():
                     is_nans = True
             return is_nans
         
+        def _physics_loss_weight(self):
+            """Linearly ramp the physics-consistency weight from 0 to its target
+            over ``physics_loss_warmup_steps`` global steps. A warmup of 0 keeps
+            the weight constant at the target from the first step."""
+            target = args.physics_loss_weight
+            warmup = getattr(args, 'physics_loss_warmup_steps', 0)
+            if target == 0 or warmup <= 0:
+                return target
+            frac = min(1.0, self.global_step / float(warmup))
+            return target * frac
+
+        def _physics_zwd_offset_mm(self):
+            """Effective reference offset [mm] for the physics constraint at this step.
+
+            With ``physics_zwd_offset_anneal_steps <= 0`` the configured offset is held
+            for the whole run (option "a": the constraint permanently targets the
+            structure of the GNSS correction, not its mean level). With a positive
+            anneal length the offset ramps linearly from its full value down to 0
+            (option "d"), so q takes on the +3.66 mm reference offset gradually rather
+            than being asked to concede it in full from the first post-warmup step --
+            which is what the constant target does today, and is the standoff behind the
+            undamped zwd_bias_mm oscillation. Note this anneals the *fixed point* of the
+            constraint, unlike physics_loss_warmup_steps which only ramps the weight and
+            so changes the approach speed to an unchanged fixed point.
+            """
+            offset = getattr(args, 'physics_zwd_offset_mm', 0.0)
+            anneal = getattr(args, 'physics_zwd_offset_anneal_steps', 0)
+            if offset == 0 or anneal <= 0:
+                return offset
+            frac = min(1.0, self.global_step / float(anneal))
+            return offset * (1.0 - frac)
+
         def training_step(self, batch, batch_idx):
             if args.kill_on_nan_detection and batch_idx % args.check_interval_nan_model_weights == 0:
                 if self._check_for_nan_weights():
@@ -636,10 +674,15 @@ def main():
             batch_pred, batch_std, batch_ens = self.net.forward(batch_obj_x)
             del batch_obj_x
 
-            # Main task loss
-            task_loss, loss_dict = self.loss_fn(batch_pred, batch_std, batch_ens, batch_obj_y, latitude_weight_enabled=latitude_weight_enabled)
+            # Main task loss (predictions are normalised during training).
+            # Physics-loss weight is linearly warmed up so the freshly-initialised
+            # ZWD head first learns from direct supervision before the consistency
+            # constraint couples it back into the (already good) q/t/msl fields.
+            physics_weight = self._physics_loss_weight()
+            physics_offset = self._physics_zwd_offset_mm()
+            task_loss, loss_dict = self.loss_fn(batch_pred, batch_std, batch_ens, batch_obj_y, latitude_weight_enabled=latitude_weight_enabled, preds_normalised=True, physics_weight_override=physics_weight, physics_offset_override=physics_offset)
             del batch_std, batch_ens
-            
+
             total_loss = task_loss
             del batch_pred,batch_obj_y
                 
@@ -700,10 +743,11 @@ def main():
                     step=self.global_step,
                 )
             
-            # Main task loss
-            task_loss, loss_dict = self.loss_fn(batch_pred, batch_std, batch_ens, batch_obj_y, latitude_weight_enabled=latitude_weight_enabled)
+            # Main task loss (predictions are already unnormalised during validation).
+            # Use the full target physics weight so val loss is a stable metric.
+            task_loss, loss_dict = self.loss_fn(batch_pred, batch_std, batch_ens, batch_obj_y, latitude_weight_enabled=latitude_weight_enabled, preds_normalised=False, physics_weight_override=None)
             del batch_std, batch_ens
-            
+
             total_loss = task_loss
 
             del batch_pred,batch_obj_y
@@ -875,7 +919,7 @@ def main():
     modelcheckpoint_callback_regular_step_save = ModelCheckpoint(
         dirpath=args.log_dir, 
         filename="model_ckpt-{step}-{loss_train:.2f}", 
-        every_n_train_steps=100, 
+        every_n_train_steps=500,
         save_last=True,
         save_top_k = -1, ## save all ckpts.
     )
@@ -935,12 +979,17 @@ def main():
     check_val_every_n_epoch = 1  # Use val_check_interval if you want to run val every N steps
     total_train_minibatches = int(len(dataloader_train))
     print(f'get_total_gpus returns {get_total_gpus()}. len(dataloader_train): {len(dataloader_train)}')
-    if total_train_minibatches >= 900:
-        val_check_interval = 900
-    else:
-        val_check_interval = total_train_minibatches
+    # Validation cadence. Historically this block computed a val_check_interval that was
+    # then never passed to the Trainer, so every run validated once per epoch -- and since
+    # the runs are stopped mid-epoch at the 8 h wall clock, that meant a *single*
+    # validation point per run, leaving convergence and overfitting unmeasurable. It is
+    # now driven by --val_check_interval, defaulting to None so existing configs keep the
+    # old once-per-epoch behaviour and remain reproducible.
+    val_check_interval = args.val_check_interval
+    if val_check_interval is not None:
+        val_check_interval = min(val_check_interval, total_train_minibatches)
     if is_rank0:
-        print(f'val_check_interval: {val_check_interval}.')
+        print(f'val_check_interval: {val_check_interval}. limit_val_batches: {args.limit_val_batches}.')
     log_every_n_steps = args.log_every_n_steps  # How often to add logging rows
     max_epochs = args.epochs
     accelerator = 'gpu' if not args.no_gpu else 'cpu'
@@ -990,9 +1039,14 @@ def main():
         strategy=strategy, 
         precision='32-true',  # Keep this as 32-bit
         deterministic=deterministic_trainer, 
-        callbacks=callbacks, 
-        check_val_every_n_epoch=check_val_every_n_epoch, 
-        log_every_n_steps=log_every_n_steps, 
+        callbacks=callbacks,
+        # check_val_every_n_epoch spaces validation in *epochs*; val_check_interval spaces
+        # it in training batches *within* an epoch. Only the latter yields more than one
+        # point on a run stopped mid-epoch at the wall clock, which is every run here.
+        check_val_every_n_epoch=check_val_every_n_epoch,
+        val_check_interval=val_check_interval,
+        limit_val_batches=args.limit_val_batches,
+        log_every_n_steps=log_every_n_steps,
         logger=logger, 
         min_epochs=10, 
         max_epochs=max_epochs, 

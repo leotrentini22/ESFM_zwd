@@ -1,0 +1,78 @@
+seed: 42
+num_workers: 2
+epochs: 4
+devices: 4
+resume: true
+wnb_name: ESFM_s_nm_zwd_precip_phys_detach_stab
+wnb_id: ESFM_s_nm_zwd_precip_phys_detach_stab
+wnb_project: ESFM_zwd_precip_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+
+# ---------------------------------------------------------------------------------
+# STEP 5, RUN B -- the hyperparameter arm. See docs/zwd_next_steps.md#step-5.
+#
+# Identical to config_ESFM_s_nm_zwd_precip_phys_detach.yaml EXCEPT:
+#   * physics_loss_weight: 0.1 -> 0.04
+#   * loss_config_name: zwd_precip -> zwd_precip_headweight (zwd head weight 1.0 -> 2.0)
+#   * val_check_interval / limit_val_batches (the validation fix)
+# The constraint TARGET is deliberately untouched -- that is Run A's variable. Run A and
+# Run B together separate "wrong target" from "wrong hyperparameters" in one day.
+#
+# WHY THESE TWO KNOBS.
+#  * Lower physics weight: detach can afford a smaller weight because it does not split
+#    gradient with the zwd head (it deletes that path rather than adding one). 0.04 sits
+#    in the 0.03-0.05 band recommended by the results doc.
+#  * Higher zwd head weight: under detach the head IS the teacher for the constraint,
+#    and it is the worst head of the three variants (val zwd MAE 8.30 vs baseline 6.64,
+#    phys 7.15). There is a self-reinforcing loop -- q corruption degrades the shared
+#    trunk, which degrades the head, which is a worse teacher for q. Strengthening the
+#    head's direct supervision is what breaks it.
+#
+# NOTE these two are confounded with each other by design: this arm asks "does symptom
+# treatment suffice at all?", not "which of the two knobs did it". If Run B damps and
+# Run A does not, separate them afterwards -- that is a cheaper ordering than running
+# three arms now.
+#
+# SUCCESS CRITERION, same as Run A: sd(physics/zwd_bias_mm) -> ~0.73 mm, the floor given
+# by physics/zwd_bias_truth_mm. Here the bias should settle near 0 (no offset applied),
+# unlike Run A where it should settle near +3.66.
+# ---------------------------------------------------------------------------------
+physics_loss_weight: 0.04
+physics_loss_warmup_steps: 2000
+physics_detach_zwd: true
+physics_land_only: true
+
+# The validation fix -- see the note in the Run A config for why
+# check_val_every_n_epoch alone yields exactly one validation point on these runs.
+val_check_interval: 500
+limit_val_batches: 50
+
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_precip_phys_detach_stab
+data_sources:
+  - era5_zwd_precip
+loss_config_name: zwd_precip_headweight
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd_precip
+test_data_sources:
+  - era5_zwd_precip

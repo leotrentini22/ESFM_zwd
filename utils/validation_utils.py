@@ -11,6 +11,7 @@ import threading
 from tqdm import tqdm
 import traceback
 from utils.merge_predictions import merge_prediction_files
+from utils.save_targets import write_target_store
 
 def get_every_nth_index(inds, n=6, shift_n_every_m=3):
     """
@@ -140,13 +141,50 @@ def get_region_index_intervals(lat, lon, region_str="switzerland", tolerance=0.0
 
     return (lat_start, lat_end), (lon_start, lon_end)
 
-def merge_prediction_files_and_copy_to_capstor(log_dir, ckpt_step, config, tmp_prediction_save_dir=None, execute_copy_to_capstor=False, tmp_pred_fname=''):
+def merge_prediction_files_and_copy_to_capstor(log_dir, ckpt_step, config, tmp_prediction_save_dir=None, execute_copy_to_capstor=False, tmp_pred_fname='',
+                                               save_targets=False, dataset_config_path=None, target_data_source=None, target_batch_size=1):
+    """Merge the per-timestep prediction pickles into a zarr, then optionally write the
+    matching ground truth and copy both to capstor.
+
+    Args:
+        save_targets: Also write a ground-truth zarr alongside the prediction store
+            (see utils/save_targets.py). Requires dataset_config_path and
+            target_data_source.
+        dataset_config_path: Dataset config used to locate the source stores.
+        target_data_source: Key in that config the run tested against, e.g.
+            'era5_zwd_precip'.
+        target_batch_size: Timesteps per read/write iteration of the target writer.
+    """
     # Store exception info if copy fails
     thread_exception = {'error': None}
-    
+
     def merge_and_copy_to_capstor():
         try:
             save_path = merge_prediction_files(log_dir, ckpt_step=ckpt_step, tmp_prediction_save_dir=tmp_prediction_save_dir, tmp_predictions_path=tmp_pred_fname)
+            target_path = None
+            if save_targets:
+                if dataset_config_path is None or target_data_source is None:
+                    # Additive feature: never take down a finished inference run over it.
+                    logging.error(
+                        "save_targets requested but dataset_config_path/target_data_source "
+                        "not provided; skipping ground-truth save."
+                    )
+                else:
+                    try:
+                        target_path = write_target_store(
+                            prediction_path=save_path,
+                            dataset_config_path=dataset_config_path,
+                            data_source=target_data_source,
+                            batch_size=target_batch_size,
+                        )
+                    except Exception as e:
+                        logging.error(f"Ground-truth save failed: {e}")
+                        logging.error(traceback.format_exc())
+                        logging.error(
+                            "Predictions at %s are unaffected; rerun the target writer "
+                            "standalone with:\n  python -m utils.save_targets %s "
+                            "--data_source %s", save_path, save_path, target_data_source
+                        )
             if execute_copy_to_capstor:
                 # save_path: os.path.join(log_dir, tmp_prediction_save_dir, f'predictions_step{ckpt_step}.zarr')
                 logging.info("Merging of prediction files completed. Now copying them to capstor.")
@@ -166,6 +204,13 @@ def merge_prediction_files_and_copy_to_capstor(log_dir, ckpt_step, config, tmp_p
                 # copy save_path directory to p_copy_results
                 copytree_with_progress(save_path, td_results)
                 logging.info(f"Copied {save_path} to {td_results}")
+
+                # copy the matching ground-truth store next to the predictions
+                if target_path is not None and os.path.exists(target_path):
+                    td_target = os.path.join(p_copy_results_parent, exp_name, os.path.basename(target_path))
+                    os.makedirs(td_target, exist_ok=True)
+                    copytree_with_progress(target_path, td_target)
+                    logging.info(f"Copied {target_path} to {td_target}")
 
                 # copy config yaml (args.config) to p_copy_results
                 td= os.path.join(p_copy_results_parent, exp_name)

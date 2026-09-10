@@ -42,6 +42,18 @@ custom_parser.add_argument(
         default=True,
         help="For masked inference runs without region masking, save only the masked variables or pressure levels instead of all predictions. Use --no-save_only_masked_predictions_during_testing to save all variables. [default: True]",
     )
+custom_parser.add_argument(
+        "--save_targets",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Also write a ground-truth zarr next to the prediction zarr, holding the same variables sampled at valid_time = init_time + lead_time on the identical grid. Valid times shared by several rollout steps are written once. Use --no-save_targets to skip. [default: True]",
+    )
+custom_parser.add_argument(
+        "--target_batch_size",
+        type=int,
+        default=1,
+        help="Timesteps the ground-truth writer reads and writes per iteration. 1 keeps peak memory lowest. [default: 1]",
+    )
 custom_args, remaining = custom_parser.parse_known_args()
 
 NUM_ROLLOUT_STEPS = custom_args.NUM_ROLLOUT_STEPS
@@ -51,6 +63,8 @@ levels_save = custom_args.levels_save
 use_inds_subset = custom_args.use_inds_subset
 test_time_intervals = custom_args.test_time_intervals
 save_only_masked_predictions_during_testing = custom_args.save_only_masked_predictions_during_testing
+save_targets = custom_args.save_targets
+target_batch_size = custom_args.target_batch_size
 # Reconstruct sys.argv without custom arguments for the main parser
 sys.argv = [sys.argv[0]] + remaining
 
@@ -71,6 +85,21 @@ if args.load_aurora_pretrain_weights and args.load_custom_pretrain_weights_str i
 
 # Setup environment and paths
 is_rank0 = int(os.getenv("LOCAL_RANK", "0")) == 0
+
+# Ground-truth saving needs one unambiguous dataset config entry to resolve the source
+# stores from. See the same block in inference.py.
+target_data_source = None
+if save_targets:
+    if len(args.test_data_sources) == 1:
+        target_data_source = args.test_data_sources[0]
+    else:
+        save_targets = False
+        logging.warning(
+            f"--save_targets needs exactly one test data source to resolve the ground-truth "
+            f"stores, got {args.test_data_sources}. Disabling target saving; run "
+            f"'python -m utils.save_targets <prediction.zarr> --data_source <name>' afterwards "
+            f"if you need it."
+        )
 
 if is_rank0:
     print(f'NUM_ROLLOUT_STEPS: {NUM_ROLLOUT_STEPS}')
@@ -638,9 +667,10 @@ def main():
                 
                 for var_type, var_key in zip(var_types, var_keys):
                     if var_type == 'surf_var' and var_key in predictions:
-                        full_name = dataset.d_srf_abr2full.get(var_key, var_key)
+                        full_name = dataset.output_surf_var_name(var_key)
                         # Already in correct shape: [bs, lead_time, ens, lat, lon]
-                        final_predictions[full_name] = predictions[var_key]
+                        final_predictions[full_name] = dataset.clip_surf_var_prediction(
+                            predictions[var_key], var_key)
                     elif var_type == 'atmos_var' and var_key in predictions:
                         full_name = dataset.d_atmos_abr2full.get(var_key, var_key)
                         # Already in correct shape: [bs, lead_time, ens, plev, lat, lon]
@@ -661,8 +691,9 @@ def main():
                 for var_name in predictions.keys():
                     if var_name not in ['init_time', 'latitude', 'longitude', 'level', 'ensemble', 'lead_time']:
                         if predictions[var_name].ndim == 5:  # Surface var: [bs, lead_time, ens, lat, lon]
-                            full_name = dataset.d_srf_abr2full.get(var_name, var_name)
-                            final_predictions[full_name] = predictions[var_name]
+                            full_name = dataset.output_surf_var_name(var_name)
+                            final_predictions[full_name] = dataset.clip_surf_var_prediction(
+                                predictions[var_name], var_name)
                         else:  # Atmos var: [bs, lead_time, ens, plev, lat, lon]
                             full_name = dataset.d_atmos_abr2full.get(var_name, var_name)
                             final_predictions[full_name] = predictions[var_name]
@@ -770,7 +801,7 @@ def main():
             logging.info(f"Rank {myrank}: Waiting at barrier before merge...")
             dist.barrier()
         if is_rank0:
-            copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+            copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
             copy_threads.append(copy_thread)
     else:
         lightning_state_dict = torch.load(ckpt_path, map_location='cpu', weights_only=False)
@@ -821,7 +852,7 @@ def main():
             if args.devices > 1:
                 dist.barrier()
             if is_rank0:
-                copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                 copy_threads.append(copy_thread)
         elif args.vars_mask_during_testing is not None:
             vars_mask_list = json.loads(args.vars_mask_during_testing) # Expected format: [['2t', 'surf_var'], ['10u', 'surf_var'], ..., ['t', 'atmos_var'],...]
@@ -841,7 +872,7 @@ def main():
                 if args.devices > 1:
                     dist.barrier()
                 if is_rank0: 
-                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                     copy_threads.append(copy_thread)
         elif args.plevs_mask_during_testing is not None:
             if is_rank0:
@@ -861,7 +892,7 @@ def main():
                 if args.devices > 1:
                     dist.barrier()
                 if is_rank0:
-                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                     copy_threads.append(copy_thread)
         elif args.mask_regions_during_testing is not None:
             l_region_str = args.mask_regions_during_testing
@@ -877,7 +908,7 @@ def main():
                 if args.devices > 1:
                     dist.barrier()
                 if is_rank0:
-                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                     copy_threads.append(copy_thread)
 
     # Wait for all copy operations to complete before exiting (only rank 0 has threads)

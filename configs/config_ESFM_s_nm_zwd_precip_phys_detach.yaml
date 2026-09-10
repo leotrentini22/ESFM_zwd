@@ -1,0 +1,49 @@
+seed: 42
+num_workers: 2
+epochs: 4
+devices: 4
+resume: true
+wnb_name: ESFM_s_nm_zwd_precip_phys_detach_logtp
+wnb_id: ESFM_s_nm_zwd_precip_phys_detach_logtp
+wnb_project: ESFM_zwd_precip_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+physics_loss_weight: 0.1
+physics_loss_warmup_steps: 2000
+# Third precip arm, run in PARALLEL with precip_phys rather than after it. Identical to
+# config_ESFM_s_nm_zwd_precip_phys.yaml except physics_detach_zwd. Rationale: the no-detach
+# choice was made on the global val zwd MAE, which the step-10000 Step-3 comparison showed
+# is dominated by detach's ocean degradation and blind to land -- where detach is the
+# better arm (land I(q) RMSE 5.47 vs 9.31, corr_ocean -0.08 vs -0.59) and where the
+# physics term actually acts. Running both removes an ~18 h serial turnaround if the
+# no-detach spike comes back flat. See docs/zwd_next_steps.md, Steps 3 and 4.
+physics_detach_zwd: true
+physics_land_only: true
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_precip_phys_detach
+data_sources:
+  - era5_zwd_precip
+loss_config_name: zwd_precip
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd_precip
+test_data_sources:
+  - era5_zwd_precip

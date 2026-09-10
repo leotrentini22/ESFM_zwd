@@ -6,6 +6,7 @@ import torch
 import logging
 import torch.nn.functional as F
 from esfm import Batch
+from utils.physics_zwd import physics_zwd_consistency
 
 epsilon = 1e-6
 
@@ -138,6 +139,12 @@ class CombinedLoss:
         crps_weight: float = 1.0,
         kernel_crps_weight: float = 1.0,
         stats_loss_weight: float = 1.0,
+        physics_loss_weight: float = 0.0,
+        physics_loss_log_only: bool = False,
+        physics_detach_zwd: bool = False,
+        physics_land_only: bool = False,
+        physics_zwd_offset_mm: float = 0.0,
+        physics_reduced_k2: bool = False,
         kill_if_nan_in_preds: bool = True,
         almost_fair_crps_alpha: float = 1.0, # use 0.95 for AIFS afCRPS
         mae_on_ensemble_mean: bool = True,
@@ -190,6 +197,12 @@ class CombinedLoss:
         self.crps_weight = crps_weight
         self.kernel_crps_weight = kernel_crps_weight
         self.stats_loss_weight = stats_loss_weight
+        self.physics_loss_weight = physics_loss_weight
+        self.physics_loss_log_only = physics_loss_log_only
+        self.physics_detach_zwd = physics_detach_zwd
+        self.physics_land_only = physics_land_only
+        self.physics_zwd_offset_mm = physics_zwd_offset_mm
+        self.physics_reduced_k2 = physics_reduced_k2
         self.almost_fair_crps_alpha = almost_fair_crps_alpha
         
         self.kill_if_nan_in_preds = kill_if_nan_in_preds
@@ -273,8 +286,10 @@ class CombinedLoss:
             logging.warning(f'NaNs found in predictions:\n{nan_str}')
         return any_nans
 
-    def get_loss(self, pred_batch, std_batch, ens_batch, target_batch, latitude_weight_enabled=None):
-        
+    def get_loss(self, pred_batch, std_batch, ens_batch, target_batch,
+                 latitude_weight_enabled=None, preds_normalised=False,
+                 physics_weight_override=None, physics_offset_override=None):
+
         if latitude_weight_enabled is None:
             latitude_weight_enabled = self.latitude_weight
         if self.mae_on_ensemble_mean:
@@ -357,7 +372,60 @@ class CombinedLoss:
         if not isinstance(total_loss, torch.Tensor):
             raise ValueError(f'total_loss is not a torch.Tensor. It is of type {type(total_loss)} with value {total_loss}.')
             # total_loss = torch.tensor(total_loss, requires_grad=True, device=pred_batch.metadata.lat.device)
- 
+
+        # Physics self-consistency: integrated ZWD (from predicted q/t/msl) vs the
+        # directly predicted ZWD head. The residual and the signed q-bias are always
+        # logged (useful diagnostics, and a fair counterfactual when log_only), while
+        # the contribution to the total loss uses the effective weight -- which the
+        # training loop may ramp up over a warmup schedule via ``physics_weight_override``.
+        if self.physics_loss_weight != 0 or self.physics_loss_log_only:
+            # The offset retargets the constraint to (integrated - predicted) == offset
+            # instead of == 0; the training loop may anneal it towards 0 via
+            # ``physics_offset_override``.
+            eff_offset = (self.physics_zwd_offset_mm if physics_offset_override is None
+                          else physics_offset_override)
+            phys = physics_zwd_consistency(
+                pred_batch,
+                preds_normalised=preds_normalised,
+                latitude_weight_enabled=bool(latitude_weight_enabled),
+                detach_zwd_pred=self.physics_detach_zwd,
+                land_only=self.physics_land_only,
+                offset_mm=eff_offset,
+                reduced_k2=self.physics_reduced_k2,
+            )
+            if phys is not None:
+                eff_weight = (self.physics_loss_weight if physics_weight_override is None
+                              else physics_weight_override)
+                losses['physics/zwd_consistency'] = phys['consistency']
+                losses['physics/zwd_bias_mm'] = phys['bias_mm']
+                losses['physics/zwd_weight'] = torch.as_tensor(
+                    float(eff_weight), device=total_loss.device)
+                losses['physics/zwd_offset_mm'] = torch.as_tensor(
+                    float(eff_offset), device=total_loss.device)
+                if eff_weight != 0:
+                    total_loss = total_loss + eff_weight * phys['consistency']
+
+                # Truth-integration diagnostic (no grad): integrate the *ground-truth*
+                # q/t/msl and compare to the true zwd label. This is the irreducible
+                # bias of the integration scheme itself -- the reference against which
+                # the model's bias_mm should be judged. If this is far from 0, driving
+                # the model consistency to 0 teaches q to fit a label/scheme offset.
+                # Deliberately NOT passed offset_mm: this diagnostic *is* the measurement
+                # of the offset r that offset_mm is set from, so shifting it would erase
+                # the reference (and its ~0.73 mm sd, the batch-noise floor the model's
+                # bias stability is judged against). Do not "fix" this for symmetry.
+                with torch.no_grad():
+                    phys_truth = physics_zwd_consistency(
+                        target_batch,
+                        preds_normalised=preds_normalised,
+                        latitude_weight_enabled=bool(latitude_weight_enabled),
+                        land_only=self.physics_land_only,
+                        reduced_k2=self.physics_reduced_k2,
+                    )
+                if phys_truth is not None:
+                    losses['physics/zwd_consistency_truth'] = phys_truth['consistency']
+                    losses['physics/zwd_bias_truth_mm'] = phys_truth['bias_mm']
+
         losses['total'] = total_loss
         # assert total_loss > 0, 'total loss is zero'
 

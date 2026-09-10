@@ -1,0 +1,67 @@
+seed: 42
+num_workers: 4
+epochs: 4
+devices: 4
+# resume: false and a _bevis_k2p run id -- fresh run under BOTH corrections: the Bevis
+# (1994) coefficients and the reduced k2' convention. Resuming would splice a state
+# trained under different physics into this loss and leave one W&B history spanning
+# several conventions. An earlier `_bevis` attempt (full k2) was cancelled ~30 min in;
+# its step-500 checkpoints are in the `_bevis` dir and are NOT this run's lineage.
+resume: false
+wnb_name: ESFM_s_nm_zwd_phys_land_detach_bevis_k2p
+wnb_id: ESFM_s_nm_zwd_phys_land_detach_bevis_k2p
+wnb_project: ESFM_zwd_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+# 0.1 -> 0.04 on 2026-09-01, matching the lowphys arm so the two Bevis reruns share a
+# physics weight and differ only in the precip/log-tp target.
+physics_loss_weight: 0.04
+physics_loss_warmup_steps: 2000
+# RERUN 2026-09-01 under Bevis (1994) refractivity constants (was Rueger 2002). The
+# integrator now lowers ZWD by ~0.46 %, so physics/zwd_bias_mm and the consistency
+# term are not comparable to this run's earlier numbers -- rescore, do not diff
+# against the old W&B history.
+#
+# Step 3: land mask AND detach -- the remaining cell of the detach x land_mask 2x2.
+# Detach was rejected globally (ESFM_s_nm_zwd_phys_detach: zwd head RMSE 8.4mm vs
+# 3.6mm baseline), but that was measured where the truth-integration offset is
+# ~7-8mm. Under the land mask it halves to ~3.5-4mm, so detach forces much less
+# scheme bias into q here and may be benign -- while still routing the correction
+# purely into the humidity profile. Compare against ESFM_s_nm_zwd_phys_land.
+physics_detach_zwd: true
+physics_land_only: true
+# Integrate N_wet with the reduced k2' = k2 - (Mw/Md)*k1 = 22.13 K/hPa instead of the
+# full k2 = 70.4. k2' is the constant that matches a GNSS ZWD defined as ZTD minus a
+# ZHD from *total* surface pressure -- which is how the ZWDX label is produced. This
+# lowers the integral by ~3.3 %, ~7x the size of the Bevis coefficient swap itself.
+# No physics_zwd_offset_mm is set on this run, so there is no full-k2-calibrated
+# offset to re-measure here.
+physics_reduced_k2: true
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_phys_land_detach_bevis_k2p
+data_sources:
+  - era5_zwd
+loss_config_name: zwd
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd
+test_data_sources:
+  - era5_zwd

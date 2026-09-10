@@ -18,7 +18,47 @@ __all__ = [
     "normalise_atmos_var",
     "unnormalise_surf_var",
     "unnormalise_atmos_var",
+    "log_transform_surf_var",
+    "LOG_TRANSFORM_VARS",
+    "LOG_TRANSFORM_EPS",
 ]
+
+# Variables stored raw in the source zarrs but learned in log space, following
+# [Rasp 2020] / FourCastNet: y = log(1 + x/eps). Precipitation is zero-inflated and
+# heavy-tailed, so an MAE/MSE fit on the raw field is optimised by the conditional
+# median -- ~0 almost everywhere -- which destroys exactly the extremes the ETS
+# evaluation is about. The transform de-skews the target so the error budget is spread
+# across the distribution, and makes the inverse non-negative down to a -eps floor
+# instead of letting an unbounded linear rescale emit large negative precipitation.
+#
+# The short names carry the ``_log`` suffix and pair with the ``_log`` entries in the
+# stats JSON, which are location/scale *of the transformed field* -- do not mix them
+# with the raw entries. eps is in the units of the source zarr, i.e. METRES of water
+# equivalent. Verified over 4.1e8 points spanning the full MSWEP record: applying
+# log(1 + x/1e-5) gives mean 1.8932 / std 2.0903, matching the stored
+# ``tp_mswep_log`` = 1.9 / 2.09.
+#
+# ``tp_log`` is deliberately NOT enabled. Its stored stats (2.2 / 1.94) are for a
+# 6-hourly accumulation, but ``d_srf_abr2full['tp']`` resolves to weatherbench2's
+# ``total_precipitation``, which is HOURLY (measured log stats 1.04 / 1.32). Enabling it
+# would reintroduce exactly the units mismatch this transform was added to fix. No
+# config uses it; ``_resolve_surf_var_name`` rejects unregistered ``_log`` names rather
+# than letting them fall through to a silent mis-normalisation.
+LOG_TRANSFORM_VARS = frozenset({"tp_mswep_log"})
+LOG_TRANSFORM_EPS = 1e-5
+
+
+def log_transform_surf_var(x: torch.Tensor, name: str, inverse: bool = False) -> torch.Tensor:
+    """Apply the log transform (or its inverse) for the ``_log`` precipitation variables.
+
+    A no-op for every other variable. ``log1p``/``expm1`` are used rather than
+    ``log(1 + .)``/``exp(.) - 1`` for accuracy near zero, where most of the mass sits.
+    """
+    if name not in LOG_TRANSFORM_VARS:
+        return x
+    if isinstance(x, torch.Tensor):
+        return LOG_TRANSFORM_EPS * torch.expm1(x) if inverse else torch.log1p(x / LOG_TRANSFORM_EPS)
+    return LOG_TRANSFORM_EPS * np.expm1(x) if inverse else np.log1p(x / LOG_TRANSFORM_EPS)
 
 
 def normalise_surf_var(
@@ -29,16 +69,22 @@ def normalise_surf_var(
     stats: Optional[dict[str, tuple[float, float]]] = None,
     unnormalise: bool = False,
 ) -> torch.Tensor:
-    """Normalise a surface-level variable."""
+    """Normalise a surface-level variable.
+
+    For the ``_log`` variables in :data:`LOG_TRANSFORM_VARS` the log transform is part
+    of the normalisation, so that every producer and consumer of a normalised batch
+    (dataset targets, model inputs, model outputs, losses) agrees on the space the
+    variable lives in without any of them having to know about the transform.
+    """
     if stats and name in stats:
         location, scale = stats[name]
     else:
         location = locations[name]
         scale = scales[name]
     if unnormalise:
-        return x * scale + location
+        return log_transform_surf_var(x * scale + location, name, inverse=True)
     else:
-        return (x - location) / scale
+        return (log_transform_surf_var(x, name) - location) / scale
 
 
 def normalise_atmos_var(

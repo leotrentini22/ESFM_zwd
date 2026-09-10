@@ -1,0 +1,51 @@
+seed: 42
+num_workers: 2
+epochs: 4
+devices: 4
+# SMOKE TEST for the log-space precip path (esfm/normalisation.py LOG_TRANSFORM_VARS).
+# Identical to config_ESFM_s_nm_zwd_precip.yaml -- the no-physics control arm -- except
+# for the three fields below. Purpose is to catch bugs in the new tp_mswep_log path
+# before spending 3 x 8 h on the real arms; it is NOT a comparable run.
+#
+# resume: false and a FRESH log_dir are the load-bearing differences. The control arm's
+# log_dir already holds last.ckpt from the broken raw-tp_mswep run (through step 11500),
+# and train.py:330 resumes from `<log_dir>/last.ckpt` whenever resume is true. Reusing
+# either would silently restart the old run -- with its precip head already collapsed
+# onto the constant -0.2972 and its optimiser/LR-schedule state -- and the smoke test
+# would tell us nothing about the new path.
+resume: false
+wnb_name: ESFM_s_nm_zwd_precip_smoke
+wnb_id: ESFM_s_nm_zwd_precip_smoke
+wnb_project: ESFM_zwd_precip_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+physics_loss_weight: 0.0
+physics_loss_log_only: true
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_precip_smoke
+data_sources:
+  - era5_zwd_precip
+loss_config_name: zwd_precip
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd_precip
+test_data_sources:
+  - era5_zwd_precip

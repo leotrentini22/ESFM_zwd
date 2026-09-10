@@ -21,91 +21,22 @@ from natsort import natsorted
 from torch.utils.data import Dataset, DataLoader, Subset
 from torchdata.stateful_dataloader import StatefulDataLoader
 
-from esfm.normalisation import load_normalization_stats
+from esfm.normalisation import load_normalization_stats, LOG_TRANSFORM_VARS, LOG_TRANSFORM_EPS
 
 
-d_srf_abr2full = {"2t": "2m_temperature", 
-                  "10u": "10m_u_component_of_wind", 
-                  "10v": "10m_v_component_of_wind", 
-                  "msl": "mean_sea_level_pressure", 
-                  "tp": "total_precipitation",
-                  "tp_log": "total_precipitation_log",
-                  "tp_mswep": "total_precipitation_MSWEP",
-                  "tp_mswep_log": "total_precipitation_MSWEP_log",
-                  "pe": "potential_evaporation",
-                  "e": "evaporation",
-                  "r": "runoff",
-                  "swvl": "volumetric_soil_water_layer",
-                  "swvl_1": "volumetric_soil_water_layer_1",
-                  "swc": "soil_water_content",
-                  "tws": "terrestrial_water_storage",
-                  "tws_gou": "terrestrial_water_storage_Gou",
-                  "tws_itsg": "terrestrial_water_storage_ITSG",
-                  "slhf": "surface_latent_heat_flux",
-                  "sshf": "surface_sensible_heat_flux",
-                  "ssr": "surface_net_solar_radiation", 
-                  "str": "surface_net_thermal_radiation",
-                  "ssrd": "surface_solar_radiation_downwards",
-                  "strd": "surface_thermal_radiation_downwards",
-                  "tsr": "top_net_solar_radiation",
-                  "ttr": "top_net_thermal_radiation",
-                  "tisr": "toa_incident_solar_radiation",
-                  "sst": "sea_surface_temperature",
-                  "ci": "sea_ice_cover",
-                  "co2": "global_CO2",
-                  "pe_6hr": "potential_evaporation_6hr",
-                  "e_6hr": "evaporation_6hr",
-                  "r_6hr": "runoff_6hr",
-                  "tp_6hr": "total_precipitation_6hr",
-                  "slhf_6hr": "surface_latent_heat_flux_6hr",
-                  "sshf_6hr": "surface_sensible_heat_flux_6hr",
-                  "ssr_6hr": "surface_net_solar_radiation_6hr", 
-                  "str_6hr": "surface_net_thermal_radiation_6hr",
-                  "ssrd_6hr": "surface_solar_radiation_downwards_6hr",
-                  "strd_6hr": "surface_thermal_radiation_downwards_6hr",
-                  "tsr_6hr": "top_net_solar_radiation_6hr",
-                  "ttr_6hr": "top_net_thermal_radiation_6hr",
-                  "sf_6hr": "snowfall_6hr",
-                  "ir_mod": "MOD05_L2_avg_IR", 
-                  "nir_mod": "MOD05_L2_avg_NIR",
-                  "ir_myd": "MYD05_L2_avg_IR",
-                  "nir_myd": "MYD05_L2_avg_NIR",
-                  "u_10m_cosmo": "U_10M",
-                  "v_10m_cosmo": "V_10M",
-                  "vmax_10m": "VMAX_10M",
-                  "2d": "TD_2M",
-                  "sp": "PS",
-                  "clct_cosmo": "CLCT",
-                  "alhfl_s": "ALHFL_S",
-                  "ashfl_s": "ASHFL_S",
-                  "asob_s": "ASOB_S",
-                  "athb_s": "ATHB_S",
-                  "tp_cosmo": "TOT_PREC",
-                  "tcwv": "TQV",
-                  "w_snow_cosmo": "W_SNOW",
-                  "2q": "2m_specific_humidity",
-                  "pa": "air_pressure",
-                  "dt": "dew_point_temperature",
-                  "wd": "wind_from_direction",
-                  "ws": "wind_speed",
-                  "ts": "time_shift_minutes"
-                  }
-d_static_abr2full = {"lsm": "land_sea_mask", 
-                     "z": "geopotential_at_surface", 
-                     "slt": "soil_type",
-                     "z_cosmo": "FI",
-                     "hsurf": "HSURF",
-                     "p0fl": "P0FL"} ## nonexisting variable in wb2: "slt": "soil_type"
-d_atmos_abr2full = {"z": "geopotential", 
-                    "u": "u_component_of_wind", 
-                    "v": "v_component_of_wind", 
-                    "t": "temperature", 
-                    "q": "specific_humidity", 
-                    "w": "vertical_velocity",}
+from utils.var_names import (
+    d_srf_abr2full,
+    d_static_abr2full,
+    d_atmos_abr2full,
+    d_srf_full2abr,
+    d_static_full2abr,
+    d_atmos_full2abr,
+    _resolve_surf_var_name,
+    output_surf_var_name,
+    NON_NEGATIVE_SURF_VARS,
+    clip_surf_var_prediction,
+)
 
-d_srf_full2abr = {v: k for k, v in d_srf_abr2full.items()}
-d_static_full2abr = {v: k for k, v in d_static_abr2full.items()}
-d_atmos_full2abr = {v: k for k, v in d_atmos_abr2full.items()}
 
 def _merge_time_ordered(ds_list: list, use_dask_chunks: bool = True):
     """Merge a list of time-ordered DataArrays/Datasets along time axis.
@@ -292,8 +223,18 @@ class WeatherBench2Raw(Dataset):
                 self.dict_ds_extended[d_srf_abr2full[var]] = xr.open_zarr(extended_path[var])[d_srf_abr2full[var].replace('_log', '')].sel(latitude=self.lat, longitude=self.lon)
             # self.ds = self.ds.assign({var: self.dict_ds_extended[var] for var in extended_vars}) # remove because not lazy load
 
-        
-        if self.inds is None: 
+            # Restrict the main dataset to timestamps present in the main dataset AND
+            # all extended datasets, so forecast pairs are only built for times that
+            # exist everywhere (e.g. 3-hourly MSWEP vs 1-hourly ZWD/ERA5). Without this,
+            # a pair timestamp present in self.ds but missing from an extended dataset
+            # raises a KeyError in the _time2idx_extended lookup.
+            common_times = self.ds.time.to_index()
+            for ext_ds in self.dict_ds_extended.values():
+                common_times = common_times.intersection(ext_ds.time.to_index())
+            self.ds = self.ds.sel(time=common_times)
+
+
+        if self.inds is None:
             raise AssertionError("dataset indices not provided.")
         self.len_dataobj = len(self.inds) ## will be later overwritten.
         if self.dict_vars is None:
@@ -308,16 +249,14 @@ class WeatherBench2Raw(Dataset):
         if surf_vars is not None:
             self.surf_vars = dict()
             for k in surf_vars:
-                if d_srf_abr2full[k] in self.ds.data_vars:
-                    self.surf_vars[k] = self.ds[d_srf_abr2full[k]]
-                elif '_log' in d_srf_abr2full[k]:
-                    full_name_ = d_srf_abr2full[k].replace('_log', '')
-                    if full_name_ in self.ds.data_vars:
-                        self.surf_vars[k] = self.ds[full_name_]
-                        print(f'Using {full_name_} instead of {d_srf_abr2full[k]} from ds for dataset.')
-                else:
-                    if k != 'co2':
+                src_name = _resolve_surf_var_name(k, self.ds.data_vars)
+                if src_name is not None:
+                    self.surf_vars[k] = self.ds[src_name]
+                elif k != 'co2':
+                    if d_srf_abr2full[k] in self.dict_ds_extended:
                         self.surf_vars[k] = self.dict_ds_extended[d_srf_abr2full[k]]
+                    else:
+                        raise ValueError(f'Variable {d_srf_abr2full[k]} not found in any dataset for surf_vars.')
 
             self.dict_vars['surf_vars'] = tuple([d_srf_abr2full[k] for k in surf_vars])
             assert len(self.dict_vars['surf_vars']) == len(set(self.dict_vars['surf_vars'])), "You should not have duplicated surface variables (based on full names)"
@@ -436,7 +375,7 @@ class WeatherBench2Raw(Dataset):
                     i1 = _time2idx[int(x_ind1.astype("datetime64[ns]").astype(int))]
                     iy = _time2idx[int(y_ind.astype("datetime64[ns]").astype(int))]
                 except KeyError as e:
-                    missing_ts = np.datetime_as_string(e.args[0], unit="s")
+                    missing_ts = np.datetime_as_string(np.datetime64(e.args[0], "ns"), unit="s")
                     raise KeyError(
                         f"Timestamp {missing_ts} not found in extended dataset for variable {var} after sub-setting."
                     ) from None
@@ -446,7 +385,7 @@ class WeatherBench2Raw(Dataset):
             i1 = self._time2idx[int(x_ind1.astype("datetime64[ns]").astype(int))]
             iy = self._time2idx[int(y_ind.astype("datetime64[ns]").astype(int))]
         except KeyError as e:
-            missing_ts = np.datetime_as_string(e.args[0], unit="s")
+            missing_ts = np.datetime_as_string(np.datetime64(e.args[0], "ns"), unit="s")
             raise KeyError(
                 f"Timestamp {missing_ts} not found in dataset.time after sub-setting."
             ) from None
@@ -2277,16 +2216,14 @@ class WeatherBench2Multi(WeatherBench2Raw):
             if surf_vars is not None:
                 self.surf_vars = dict()
                 for k in surf_vars:
-                    if d_srf_abr2full[k] in self.ds.data_vars:
-                        self.surf_vars[k] = self.ds[d_srf_abr2full[k]]
-                    elif '_log' in d_srf_abr2full[k]:
-                        full_name_ = d_srf_abr2full[k].replace('_log', '')
-                        if full_name_ in self.ds.data_vars:
-                            self.surf_vars[k] = self.ds[full_name_]
-                            print(f'Using {full_name_} instead of {d_srf_abr2full[k]} from ds for dataset.')
-                    else:
-                        if k != 'co2':
+                    src_name = _resolve_surf_var_name(k, self.ds.data_vars)
+                    if src_name is not None:
+                        self.surf_vars[k] = self.ds[src_name]
+                    elif k != 'co2':
+                        if d_srf_abr2full[k] in self.dict_ds_extended:
                             self.surf_vars[k] = self.dict_ds_extended[d_srf_abr2full[k]]
+                        else:
+                            raise ValueError(f'Variable {d_srf_abr2full[k]} not found in any dataset for surf_vars.')
 
                 self.dict_vars['surf_vars'] = tuple([d_srf_abr2full[k] for k in surf_vars])
             else:
@@ -2307,19 +2244,14 @@ class WeatherBench2Multi(WeatherBench2Raw):
             if surf_vars is not None:
                 self.surf_vars = dict()
                 for k in surf_vars:
-                    if d_srf_abr2full[k] in self.ds_list[0].data_vars:
-                        self.surf_vars[k] = xr.concat([ds[d_srf_abr2full[k]] for ds in self.ds_list], dim='time')
-                    elif '_log' in d_srf_abr2full[k]:
-                        full_name_ = d_srf_abr2full[k].replace('_log', '')
-                        if full_name_ in self.ds_list[0].data_vars:
-                            self.surf_vars[k] = xr.concat([ds[full_name_] for ds in self.ds_list], dim='time')
-                            print(f'Using {full_name_} instead of {d_srf_abr2full[k]} from ds for dataset.')
-                    else:
-                        if k != 'co2':
-                            if d_srf_abr2full[k] in self.dict_ds_extended:
-                                self.surf_vars[k] = self.dict_ds_extended[d_srf_abr2full[k]]
-                            else:
-                                raise ValueError(f'Variable {d_srf_abr2full[k]} not found in any dataset for surf_vars.')
+                    src_name = _resolve_surf_var_name(k, self.ds_list[0].data_vars)
+                    if src_name is not None:
+                        self.surf_vars[k] = xr.concat([ds[src_name] for ds in self.ds_list], dim='time')
+                    elif k != 'co2':
+                        if d_srf_abr2full[k] in self.dict_ds_extended:
+                            self.surf_vars[k] = self.dict_ds_extended[d_srf_abr2full[k]]
+                        else:
+                            raise ValueError(f'Variable {d_srf_abr2full[k]} not found in any dataset for surf_vars.')
 
                 self.dict_vars['surf_vars'] = tuple([d_srf_abr2full[k] for k in surf_vars])
             else:

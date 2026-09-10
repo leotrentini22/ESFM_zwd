@@ -1,0 +1,88 @@
+seed: 42
+num_workers: 2
+epochs: 4
+devices: 4
+resume: true
+wnb_name: ESFM_s_nm_zwd_precip_phys_detach_offset
+wnb_id: ESFM_s_nm_zwd_precip_phys_detach_offset
+wnb_project: ESFM_zwd_precip_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+
+# ---------------------------------------------------------------------------------
+# STEP 5, RUN A -- the offset diagnostic. See docs/zwd_next_steps.md#step-5.
+#
+# Identical to config_ESFM_s_nm_zwd_precip_phys_detach.yaml in EVERY other respect
+# (verify key-by-key before trusting any comparison) except:
+#   * physics_zwd_offset_mm: 3.66
+#   * val_check_interval / limit_val_batches (the validation fix, see below)
+#
+# WHAT IT TESTS. The physics loss drives (I(q,T,p_s) - zwd_pred) -> 0. But zwd_pred is
+# supervised toward the ZWDX label Z, while q is supervised by the main MAE loss toward
+# ERA5 -- and Step 1 measured r = I(q_ERA5) - Z = +3.66 mm on land. So at the point
+# where the MAE loss is satisfied the residual sits at +3.66 mm, NOT 0. Demanding 0 asks
+# q to concede that constant against the MAE loss on every land cell at every step, and
+# with physics_detach_zwd the head is pinned so q concedes it alone. The hypothesis is
+# that this standoff is what makes physics/zwd_bias_mm oscillate at sd 4.23 mm against a
+# 0.73 mm batch-noise floor, undamped at 11k steps.
+#
+# Setting the offset removes the constant from the fight, leaving the constraint acting
+# only on departures from it -- the spatial/temporal structure of the GNSS correction.
+#
+# THIS IS A DIAGNOSTIC, NOT THE SHIPPING DESIGN. Holding the offset permanently gives up
+# the mean-level correction, which under the XAI framing is the paper's motivation. If
+# this run damps the oscillation, ship the annealed variant instead
+# (--physics_zwd_offset_anneal_steps, option "d" in the Step 5 table).
+#
+# READING THE LOGS. physics/zwd_bias_mm is deliberately computed from the *unshifted*
+# residual so it stays comparable with every earlier run and with the Step-1/2c offline
+# numbers. Under this config a HEALTHY run settles it near +3.66, not near 0. The
+# success criterion is its standard deviation, not its level:
+#     sd(zwd_bias_mm) -> ~0.73 mm (the floor given by physics/zwd_bias_truth_mm)
+# physics/zwd_offset_mm logs the effective offset each step.
+# ---------------------------------------------------------------------------------
+physics_loss_weight: 0.1
+physics_loss_warmup_steps: 2000
+physics_detach_zwd: true
+physics_land_only: true
+physics_zwd_offset_mm: 3.66
+physics_zwd_offset_anneal_steps: 0   # hold the offset; 0 = option (a), the diagnostic
+
+# The validation fix (docs/zwd_next_steps.md, Step 5). check_val_every_n_epoch spaces
+# validation in EPOCHS, and an epoch is 6573 steps while these runs die at ~11000 at the
+# 8 h wall clock -- which is why every previous run has exactly one validation point, at
+# step 6573. val_check_interval is the within-epoch knob. 500 matches the checkpoint
+# cadence so every saved checkpoint gets a val number; limit_val_batches bounds the cost
+# of each pass so the training-step budget stays comparable with the already-scored
+# step-9000-11000 checkpoints.
+val_check_interval: 500
+limit_val_batches: 50
+
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_precip_phys_detach_offset
+data_sources:
+  - era5_zwd_precip
+loss_config_name: zwd_precip
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd_precip
+test_data_sources:
+  - era5_zwd_precip

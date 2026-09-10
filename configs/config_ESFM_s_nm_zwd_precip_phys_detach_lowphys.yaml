@@ -1,0 +1,100 @@
+seed: 42
+num_workers: 2
+epochs: 4
+devices: 4
+# resume: false and a _bevis run id -- this is a fresh run under the Bevis (1994)
+# constants, not a continuation. The previous Rueger run reached step 12500 and its
+# last.ckpt is still in the old log_dir; resuming from it would step a Rueger-trained
+# state into a Bevis physics loss and leave one W&B history spanning two conventions.
+# The old checkpoints and history are untouched, for A/B against this run.
+resume: false
+wnb_name: ESFM_s_nm_zwd_precip_phys_detach_lowphys_bevis_k2p
+wnb_id: ESFM_s_nm_zwd_precip_phys_detach_lowphys_bevis_k2p
+wnb_project: ESFM_zwd_precip_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+
+# ---------------------------------------------------------------------------------
+# STEP 5, RUN C -- the physics-weight-only arm. See docs/zwd_next_steps.md#step-5.
+#
+# Identical to config_ESFM_s_nm_zwd_precip_phys_detach.yaml EXCEPT:
+#   * physics_loss_weight: 0.1 -> 0.04
+#   * val_check_interval / limit_val_batches (the validation fix)
+# In particular loss_config_name stays `zwd_precip`, i.e. the zwd head weight stays at
+# its stock 1.0. This is the ONLY difference from Run B (`_stab`).
+#
+# WHY THIS ARM EXISTS -- it fixes a confound in the Run B comparison.
+# The already-scored arms all use the stock `zwd_precip` profile with zwd weight 1.0:
+#   baseline : zwd_precip (zwd 1.0), physics_loss_weight 0
+#   nozwd    : precip_nozwd (no zwd at all),   physics_loss_weight 0
+# and the ZWD-as-a-target ETS-99 result (+4.79 %, 5/5 checkpoints, see STEP 4a) was
+# established at zwd weight 1.0. Run B raises that weight to 2.0, so `stab - baseline`
+# mixes the physics-weight change with a head-weight change and cannot answer "what does
+# the physics term add, holding the auxiliary target fixed?". This arm can: it differs
+# from the scored baseline in exactly one thing, the physics loss being on at 0.04.
+#
+# It doubles as the weight-only half of the Run B deconfound. Run B changed two knobs at
+# once by design; comparing C against B isolates the head weight, and C against the
+# original phys_detach (physics 0.1, zwd 1.0) isolates the physics weight.
+#
+# Resulting 2x2 over (physics_loss_weight, zwd head weight):
+#           zwd 1.0                         zwd 2.0
+#   0.1     phys_detach (original)          -- not run
+#   0.04    THIS ARM (lowphys)              stab (Run B)
+#
+# SUCCESS CRITERION: sd(physics/zwd_bias_mm) -> ~0.73 mm, the floor given by
+# physics/zwd_bias_truth_mm; bias settles near 0 (no offset applied). Run B reached
+# sd 2.03 (2.8x floor) with both knobs; if this arm gets there with the physics weight
+# alone, the head weight was not load-bearing and the stock profile should be kept --
+# which is also the profile that keeps the comparison against baseline clean.
+# ---------------------------------------------------------------------------------
+# RERUN 2026-09-01 under Bevis (1994) refractivity constants (was Rueger 2002). The
+# integrator now lowers ZWD by ~0.46 %, so physics/zwd_bias_mm and the consistency
+# term are not comparable to the pre-2026-09-01 numbers quoted in the notes above --
+# the sd(zwd_bias_mm) -> 0.73 mm success criterion needs rechecking against a
+# re-measured floor, not the old one.
+physics_loss_weight: 0.04
+physics_loss_warmup_steps: 2000
+physics_detach_zwd: true
+physics_land_only: true
+# Integrate N_wet with the reduced k2' = k2 - (Mw/Md)*k1 = 22.13 K/hPa instead of the
+# full k2 = 70.4. k2' is the constant that matches a GNSS ZWD defined as ZTD minus a
+# ZHD from *total* surface pressure -- which is how the ZWDX label is produced. This
+# lowers the integral by ~3.3 %, ~7x the size of the Bevis coefficient swap itself.
+# The sd(zwd_bias_mm) -> 0.73 mm criterion in the notes above predates both changes
+# and needs re-deriving against a freshly measured floor.
+physics_reduced_k2: true
+
+# The validation fix -- see the note in the Run A config for why
+# check_val_every_n_epoch alone yields exactly one validation point on these runs.
+val_check_interval: 500
+limit_val_batches: 50
+
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_precip_phys_detach_lowphys_bevis_k2p
+data_sources:
+  - era5_zwd_precip
+loss_config_name: zwd_precip
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd_precip
+test_data_sources:
+  - era5_zwd_precip

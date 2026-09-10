@@ -1,0 +1,48 @@
+seed: 42
+num_workers: 2
+epochs: 4
+devices: 4
+resume: true
+wnb_name: ESFM_s_nm_zwd_precip_phys_logtp
+wnb_id: ESFM_s_nm_zwd_precip_phys_logtp
+wnb_project: ESFM_zwd_precip_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+physics_loss_weight: 0.1
+physics_loss_warmup_steps: 2000
+# Land mask: settled in Step 2c, keep it. NO detach: chosen on the global val zwd MAE
+# (0.0746 detach vs 0.0706 here, step 11k) -- but the step-10000 offline comparison has
+# since shown that metric is dominated by detach's OCEAN degradation and blind to land,
+# where detach wins (land I(q) RMSE 5.47 vs 9.31, corr_ocean -0.08 vs -0.59). Since the
+# physics term only acts on land, detach is the first knob to vary if this spike comes
+# back flat. See docs/zwd_next_steps.md, Step 3.
+physics_detach_zwd: false
+physics_land_only: true
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_precip_phys
+data_sources:
+  - era5_zwd_precip
+loss_config_name: zwd_precip
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd_precip
+test_data_sources:
+  - era5_zwd_precip

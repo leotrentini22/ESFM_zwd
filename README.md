@@ -37,6 +37,7 @@ The codebase is based on the Aurora model stack and extends it with ESFM-specifi
   - [Inference](#inference)
     - [Single-step inference](#single-step-inference)
     - [Multi-step rollout inference](#multi-step-rollout-inference)
+    - [Ground-truth (target) saving](#ground-truth-target-saving)
   - [Data Preprocessing](#data-preprocessing)
   - [Station Metrics Evaluation](#station-metrics-evaluation)
   - [Experiment Scripts](#experiment-scripts)
@@ -186,6 +187,70 @@ Slurm example:
 ```bash
 sbatch scripts/inference/inference_ESFM_s_nm_e11k_eval1_lt6h.sh
 ```
+
+### Ground-truth (target) saving
+
+Every run that writes a prediction zarr also writes a matching ground-truth zarr, so
+downstream evaluation does not have to assemble the truth itself. This is on by default
+for both `inference.py` and `inference_rollout.py`:
+
+```bash
+python inference.py --config ./configs/config_ESFM_s_nm_zwd_precip.yaml   # targets written
+python inference.py --config ./configs/config_ESFM_s_nm_zwd_precip.yaml --no-save_targets
+```
+
+`--target_batch_size N` (default 1) sets how many timesteps the writer reads and writes
+per iteration; 1 keeps peak memory lowest.
+
+**Where it lands.** Next to the prediction store, with `predictions` in the basename
+replaced by `targets`:
+
+```
+$log_dir/predictions_test_set_subset_step10000.zarr   # unchanged
+$log_dir/targets_test_set_subset_step10000.zarr       # new
+```
+
+**What is in it.** One `time` dimension holding the forecast *valid* times
+(`init_time + lead_time`, deduplicated when several rollout steps share a valid time),
+the same variables the run saved, on coordinates element-wise identical to the
+prediction store: latitude descending 90.0 → -89.75 (720), longitude 0.0 → 359.75
+(1440), and only the levels the run predicts. `float32`, chunked
+`time=1, level=1, latitude=720, longitude=1440` (~4 MiB/chunk), blosc/lz4, consolidated
+metadata.
+
+Values are copied verbatim from the source stores the run trained against, resolved
+from `dataset_config.yaml` (for `era5_zwd_precip`: ZWDX for `zenith_wet_delay`, MSWEP
+for `total_precipitation_MSWEP`, WeatherBench2 for the rest). No transform is applied:
+predictions are written after `Batch.unnormalise`, which also inverts the MSWEP log
+transform, so both sides are already in raw source units. Sizing: a 417-init_time,
+13-level run takes ~9 min and ~30 GB.
+
+The writer prints a validation block covering valid_time coverage, coordinate identity
+against the prediction store, per-variable NaN fraction, per-variable min/max/mean next
+to the same statistics from the prediction store, and the on-disk chunk shapes. It
+raises if a valid_time is missing from a source store rather than filling NaN.
+
+**Pointing the evaluator at it.** SwissClim_Evaluations accepts a `time`-dim target and
+reindexes it onto the prediction's valid_times, so the store is a drop-in `paths.target`:
+
+```yaml
+paths:
+  prediction: /iopsstor/scratch/cscs/$USER/ESFM_outputs/ESFM_s_nm_zwd_precip/predictions_test_set_subset_step10000.zarr
+  target:     /iopsstor/scratch/cscs/$USER/ESFM_outputs/ESFM_s_nm_zwd_precip/targets_test_set_subset_step10000.zarr
+```
+
+**Existing prediction stores.** The writer also runs standalone, so stores written
+before this feature can get a target without re-running inference:
+
+```bash
+python -m utils.save_targets \
+  /iopsstor/scratch/cscs/$USER/ESFM_outputs/ESFM_s_nm_zwd_precip/predictions_test_set_subset_step10000.zarr \
+  --data_source era5_zwd_precip
+```
+
+`--data_source` is the `dataset_config.yaml` key the run tested against
+(`test_data_sources` in the run config). See `--help` for `--target_path`,
+`--batch_size`, `--pred_stats_samples` and `--no-overwrite`.
 
 ## Data Preprocessing
 

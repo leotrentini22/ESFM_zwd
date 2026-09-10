@@ -39,9 +39,67 @@ custom_parser.add_argument(
     default=False,
     help="Use the validation set timestamps defined in the dataset config (val_time_start/val_time_end for ERA5-type datasets, start_val/end_val for others) instead of the fixed 2023/2024 test set. [default: False]",
 )
+custom_parser.add_argument(
+    "--use_test_set_from_config",
+    action=argparse.BooleanOptionalAction,
+    default=False,
+    help="Use the test set timestamps defined in the dataset config (test_time_start/test_time_end for ERA5-type datasets) instead of the fixed 2023/2024 test set. Mutually exclusive with --use_val_set_from_config. [default: False]",
+)
+custom_parser.add_argument(
+    "--use_inds_subset",
+    action=argparse.BooleanOptionalAction,
+    default=False,
+    help="Subsample the selected timestamps via validation_utils.get_every_nth_index (n=--subset_n, shift_n_every_m=--subset_shift_every_m) instead of using every timestep in the selected window. [default: False]",
+)
+custom_parser.add_argument(
+    "--subset_n",
+    type=int,
+    default=6,
+    help="Stride (in hours) for --use_inds_subset, e.g. n=24 takes roughly one timestep/day. [default: 6]",
+)
+custom_parser.add_argument(
+    "--subset_shift_every_m",
+    type=int,
+    default=3,
+    help="For --use_inds_subset, rotate the sampling phase by +1h every m samples so the sampled local hour doesn't alias. [default: 3]",
+)
+custom_parser.add_argument(
+    "--save_surf_vars",
+    type=str,
+    default=None,
+    help="Comma-separated surf var abbreviations (e.g. 'msl,2t,zwd') to keep when saving predictions. Only applies to the save-all-variables path (--no-save_only_masked_predictions_during_testing). Default: save all surf vars.",
+)
+custom_parser.add_argument(
+    "--save_atmos_vars",
+    type=str,
+    default=None,
+    help="Comma-separated atmos var abbreviations (e.g. 'q,t') to keep when saving predictions. Only applies to the save-all-variables path (--no-save_only_masked_predictions_during_testing). Default: save all atmos vars.",
+)
+custom_parser.add_argument(
+    "--save_targets",
+    action=argparse.BooleanOptionalAction,
+    default=True,
+    help="Also write a ground-truth zarr next to the prediction zarr, holding the same variables sampled at valid_time = init_time + lead_time on the identical grid. Lets the downstream evaluator point paths.target straight at it instead of merging the source stores itself. Use --no-save_targets to skip. [default: True]",
+)
+custom_parser.add_argument(
+    "--target_batch_size",
+    type=int,
+    default=1,
+    help="Timesteps the ground-truth writer reads and writes per iteration. 1 keeps peak memory lowest (~a few hundred MiB); raise it only if the write is I/O bound. [default: 1]",
+)
 custom_args, remaining = custom_parser.parse_known_args()
 save_only_masked_predictions_during_testing = custom_args.save_only_masked_predictions_during_testing
 use_val_set_from_config = custom_args.use_val_set_from_config
+use_test_set_from_config = custom_args.use_test_set_from_config
+use_inds_subset = custom_args.use_inds_subset
+subset_n = custom_args.subset_n
+subset_shift_every_m = custom_args.subset_shift_every_m
+save_surf_vars = custom_args.save_surf_vars.split(',') if custom_args.save_surf_vars else None
+save_atmos_vars = custom_args.save_atmos_vars.split(',') if custom_args.save_atmos_vars else None
+save_targets = custom_args.save_targets
+target_batch_size = custom_args.target_batch_size
+if use_val_set_from_config and use_test_set_from_config:
+    raise ValueError("--use_val_set_from_config and --use_test_set_from_config are mutually exclusive.")
 
 # Reconstruct sys.argv without custom arguments for the main parser.
 sys.argv = [sys.argv[0]] + remaining
@@ -61,6 +119,22 @@ if args.load_aurora_pretrain_weights and args.load_custom_pretrain_weights_str i
 # Setup environment and paths
 is_rank0 = int(os.getenv("LOCAL_RANK", "0")) == 0
 
+# Ground-truth saving needs one unambiguous dataset config entry to resolve the source
+# stores from. A multi-source test run interleaves datasets with different grids and
+# variables, which the single target store cannot represent.
+target_data_source = None
+if save_targets:
+    if len(args.test_data_sources) == 1:
+        target_data_source = args.test_data_sources[0]
+    else:
+        save_targets = False
+        logging.warning(
+            f"--save_targets needs exactly one test data source to resolve the ground-truth "
+            f"stores, got {args.test_data_sources}. Disabling target saving; run "
+            f"'python -m utils.save_targets <prediction.zarr> --data_source <name>' afterwards "
+            f"if you need it."
+        )
+
 DATA_PATH_PREFIX = os.getenv("ESFM_DATA_PATH_PREFIX", "/capstor/store/cscs/").rstrip("/") + "/"
 start_end_time_intervals = [
     (datetime(2023, 1, 2, 0, 0, 0), datetime(2023, 1, 8, 23, 0, 0)),
@@ -73,18 +147,21 @@ start_end_time_intervals = [
     (datetime(2024, 7, 2, 0, 0, 0), datetime(2024, 7, 8, 23, 0, 0)),
     (datetime(2024, 10, 2, 0, 0, 0), datetime(2024, 10, 8, 23, 0, 0)),
 ]
-use_inds_subset = False
 if use_val_set_from_config:
     tmp_pred_fname = "tmp_predictions_val_set_subset" if use_inds_subset else "tmp_predictions_val_set"
     inds = []  # populated per-dataset inside load_data from val_time_start/val_time_end
     print(f'#timesteps for inference dataset will be acquired from the val set in the dataset config.')
+elif use_test_set_from_config:
+    tmp_pred_fname = "tmp_predictions_test_set_subset" if use_inds_subset else "tmp_predictions_test_set"
+    inds = []  # populated per-dataset inside load_data from test_time_start/test_time_end
+    print(f'#timesteps for inference dataset will be acquired from the test set in the dataset config.')
 else:
     tmp_pred_fname = "tmp_predictions_subset" if use_inds_subset else "tmp_predictions"
     inds = []
     for (start_time, end_time) in start_end_time_intervals:
         inds_ = [np.datetime64(start_time + timedelta(hours=i)) for i in range(int((end_time - start_time).total_seconds() // 3600) + 1)]
         if use_inds_subset:
-            inds_ = validation_utils.get_every_nth_index(inds_, n=6, shift_n_every_m=3)
+            inds_ = validation_utils.get_every_nth_index(inds_, n=subset_n, shift_n_every_m=subset_shift_every_m)
         inds.extend(inds_)
     print(f'#timesteps for inference dataset: {len(inds)}')
 
@@ -195,16 +272,17 @@ def load_data(yaml_path, datasets_type):
                 conf_infer['path'] = os.path.join(DATA_PATH_PREFIX, conf_infer['path'])
             
             if dataset_type.startswith('era5') or dataset_type.startswith('station') or dataset_type.startswith('modis') or dataset_type.startswith('cosmo'):
-                if use_val_set_from_config:
-                    ind_val_start = yml_file[dataset_type]['val_time_start']
-                    ind_val_end = yml_file[dataset_type]['val_time_end']
+                if use_val_set_from_config or use_test_set_from_config:
+                    split_name = 'test' if use_test_set_from_config else 'val'
+                    ind_val_start = yml_file[dataset_type][f'{split_name}_time_start']
+                    ind_val_end = yml_file[dataset_type][f'{split_name}_time_end']
                     start_time_val = _parse_time(ind_val_start)
                     end_time_val = _parse_time(ind_val_end)
                     inds_val_ = [np.datetime64(start_time_val + timedelta(hours=i)) for i in range(int((end_time_val - start_time_val).total_seconds() // 3600) + 1)]
                     if use_inds_subset:
-                        inds_val_ = validation_utils.get_every_nth_index(inds_val_, n=6, shift_n_every_m=3)
+                        inds_val_ = validation_utils.get_every_nth_index(inds_val_, n=subset_n, shift_n_every_m=subset_shift_every_m)
                     conf_infer['inds'] = inds_val_
-                    logging.info(f"[{dataset_type}] Using val set from config: {ind_val_start} -> {ind_val_end} ({len(inds_val_)} timesteps)")
+                    logging.info(f"[{dataset_type}] Using {split_name} set from config: {ind_val_start} -> {ind_val_end} ({len(inds_val_)} timesteps)")
                 else:
                     conf_infer['inds'] = inds
             else:
@@ -522,8 +600,9 @@ def main():
                 
                 for var_type, var_key in zip(var_types, var_keys):
                     if var_type == 'surf_var' and var_key in batch_ens.surf_vars:
-                        full_name = dataset.d_srf_abr2full.get(var_key, var_key)
-                        predictions[full_name] = batch_ens.surf_vars[var_key].squeeze(2).detach().cpu().numpy()
+                        full_name = dataset.output_surf_var_name(var_key)
+                        predictions[full_name] = dataset.clip_surf_var_prediction(
+                            batch_ens.surf_vars[var_key].squeeze(2).detach().cpu().numpy(), var_key)
                     elif var_type == 'atmos_var' and var_key in batch_ens.atmos_vars:
                         full_name = dataset.d_atmos_abr2full.get(var_key, var_key)
                         predictions[full_name] = batch_ens.atmos_vars[var_key].squeeze(2).detach().cpu().numpy()
@@ -536,12 +615,18 @@ def main():
                     full_name = dataset.d_atmos_abr2full.get(var_name, var_name)
                     predictions[full_name] = pred_plev
             else:
-                # Save all variables (default behavior for no masking or region masking)
+                # Save all variables (default behavior for no masking or region masking),
+                # optionally restricted to a subset via --save_surf_vars/--save_atmos_vars.
                 for var_name, pred in batch_ens.surf_vars.items():
-                    full_name = dataset.d_srf_abr2full.get(var_name, var_name)
-                    predictions[full_name] = pred.squeeze(2).detach().cpu().numpy()
-                
+                    if save_surf_vars is not None and var_name not in save_surf_vars:
+                        continue
+                    full_name = dataset.output_surf_var_name(var_name)
+                    predictions[full_name] = dataset.clip_surf_var_prediction(
+                        pred.squeeze(2).detach().cpu().numpy(), var_name)
+
                 for var_name, pred in batch_ens.atmos_vars.items():
+                    if save_atmos_vars is not None and var_name not in save_atmos_vars:
+                        continue
                     full_name = dataset.d_atmos_abr2full.get(var_name, var_name)
                     predictions[full_name] = pred.squeeze(2).detach().cpu().numpy()
 
@@ -611,9 +696,17 @@ def main():
         ckpt_path = None
         ckpt_step = 0
     else:
-        ckpt_step = -1
         ckpt_path = os.path.join(args.log_dir, args.ckpt_name)
-        
+        # Recover the step from the filename so an explicitly named checkpoint writes
+        # predictions_..._step<N>.zarr like the auto-selected path does. Without this
+        # every explicit --ckpt_name landed on step-1 and successive runs silently
+        # overwrote each other, which makes checkpoint-variability studies impossible.
+        try:
+            ckpt_step = int(os.path.basename(ckpt_path).split('step=')[1].split('-')[0])
+        except (IndexError, ValueError):
+            print(f'Could not parse step from --ckpt_name {args.ckpt_name!r}; using -1.')
+            ckpt_step = -1
+
     if is_rank0:
         print(f'Using checkpoint path: {ckpt_path}')
     copy_threads = []
@@ -632,7 +725,7 @@ def main():
             logging.info(f"Rank {myrank}: Waiting at barrier before merge...")
             dist.barrier()
         if is_rank0:
-            copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+            copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
             copy_threads.append(copy_thread)
     else:
         # Check PyTorch version for weights_only parameter support (available in PyTorch 2.6+)
@@ -686,7 +779,7 @@ def main():
             if args.devices > 1:
                 dist.barrier()
             if is_rank0:
-                copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                 copy_threads.append(copy_thread)
         elif args.vars_mask_during_testing is not None:
             vars_mask_list = json.loads(args.vars_mask_during_testing) # Expected format: [['2t', 'surf_var'], ['10u', 'surf_var'], ..., ['t', 'atmos_var'],...]
@@ -705,7 +798,7 @@ def main():
                 if args.devices > 1:
                     dist.barrier()
                 if is_rank0: 
-                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                     copy_threads.append(copy_thread)
         elif args.plevs_mask_during_testing is not None:
             if is_rank0:
@@ -724,7 +817,7 @@ def main():
                 if args.devices > 1:
                     dist.barrier()
                 if is_rank0:
-                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                     copy_threads.append(copy_thread)
         elif args.mask_regions_during_testing is not None:
             l_region_str = args.mask_regions_during_testing
@@ -739,7 +832,7 @@ def main():
                 if args.devices > 1:
                     dist.barrier()
                 if is_rank0:
-                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname)
+                    copy_thread = merge_prediction_files_and_copy_to_capstor(args.log_dir, ckpt_step, args.config, tmp_prediction_save_dir=tmp_prediction_save_dir, execute_copy_to_capstor=False, tmp_pred_fname=tmp_pred_fname, save_targets=save_targets, dataset_config_path=args.dataset_config_path, target_data_source=target_data_source, target_batch_size=target_batch_size)
                     copy_threads.append(copy_thread)
     
     # Wait for all copy operations to complete before exiting (only rank 0 has threads)
