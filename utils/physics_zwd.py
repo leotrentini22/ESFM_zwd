@@ -141,8 +141,7 @@ def physics_zwd_consistency(pred_batch, *, preds_normalised: bool,
                             latitude_weight_enabled: bool = True,
                             detach_zwd_pred: bool = False,
                             land_only: bool = False,
-                            offset_mm: float = 0.0,
-                            reduced_k2: bool = False):
+                            offset_mm: float = 0.0):
     """Latitude-weighted ZWD self-consistency between integrated and predicted ZWD.
 
     Integrates the predicted q/t/msl into a ZWD field and compares it to the
@@ -201,20 +200,16 @@ def physics_zwd_consistency(pred_batch, *, preds_normalised: bool,
     land-only means and should be read against the land columns of the offline
     analyses, not the global ones.
 
-    ``reduced_k2=True`` switches the ``e/T`` refractivity constant from the full
-    ``K2`` to the reduced ``K2_PRIME = K2 - (Mw/Md)*K1``, which is the constant that
-    belongs in ``N_wet`` when the label is an operational GNSS ZWD (``ZTD`` minus a
-    ``ZHD`` computed from *total* surface pressure). It lowers the integral by ~3.3 %
-    globally, i.e. several mm, and therefore moves ``bias_mm`` and any ``offset_mm``
-    calibrated against it. Default ``False`` keeps every existing run reproducible.
-    Do not combine a non-zero ``offset_mm`` with ``reduced_k2=True`` without
-    re-measuring ``r``: the published +3.66 mm land offset was measured under full
-    ``K2`` and is not the right constant under ``K2_PRIME``.
-
-    That +3.66 mm is also stale in a second, smaller way as of 2026-09-01: it was
-    measured with the Rueger (2002) coefficients, and the switch to Bevis (1994)
-    lowers the integral by a further ~0.46 % (~0.5 mm). Re-measure with
-    ``scripts/postprocess/reference_offset.py`` before relying on it.
+    ``N_wet`` is integrated with the reduced refractivity constant ``K2_PRIME =
+    K2 - (Mw/Md)*K1``, not the full ``K2``: this is the constant that belongs in
+    ``N_wet`` when the label is an operational GNSS ZWD (``ZTD`` minus a ``ZHD``
+    computed from *total* surface pressure), which is how the ZWDX label is
+    produced. See ``utils/physics_constants.py`` for the derivation. Any
+    ``offset_mm`` must be measured against this convention: the published +3.66 mm
+    land offset was measured under the old full-``K2`` integrator and is stale
+    here (it is also stale for a second, smaller reason as of 2026-09-01: it
+    predates the Rueger -> Bevis coefficient swap, worth a further ~0.46 %).
+    Re-measure with ``scripts/postprocess/reference_offset.py`` before relying on it.
 
     Raises:
         ValueError: if ``land_only=True`` but the batch carries no ``lsm`` static
@@ -277,8 +272,7 @@ def physics_zwd_consistency(pred_batch, *, preds_normalised: bool,
     else:
         ps = msl
 
-    k2 = K2_PRIME if reduced_k2 else K2
-    zwd_int = compute_zwd_mm(q, t, pressure_pa, ps, k2=k2)   # [B, T, H, W], mm
+    zwd_int = compute_zwd_mm(q, t, pressure_pa, ps, k2=K2_PRIME)   # [B, T, H, W], mm
 
     # Optionally freeze the predicted zwd head so the residual only trains q/t/msl.
     if detach_zwd_pred:

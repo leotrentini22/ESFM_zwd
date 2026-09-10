@@ -65,6 +65,8 @@ EPS_W = 0.622
 # deriving it here (rather than hardcoding a second literal) keeps it in lockstep with
 # K1/K2 above: change a coefficient and k2' follows, with no silent mismatch.
 #
-# K2 remains the default everywhere so existing results stay reproducible; K2_PRIME is
-# opt-in behind the `k2=` / `reduced_k2=` arguments on the integrators.
+# The physics loss (utils/physics_zwd.py::physics_zwd_consistency) always integrates
+# with K2_PRIME. K2 is kept as a plain constant because K2_PRIME is derived from it,
+# and because the offline integrator (scripts/postprocess/zwdlib/physics.py) still
+# takes ``k2`` as an argument to reproduce and compare against historical full-K2 runs.
 K2_PRIME = K2 - EPS_W * K1        # ~= 22.13 K/hPa, the Davis et al. (1985) reduced k2

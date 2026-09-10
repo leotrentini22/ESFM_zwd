@@ -144,7 +144,6 @@ class CombinedLoss:
         physics_detach_zwd: bool = False,
         physics_land_only: bool = False,
         physics_zwd_offset_mm: float = 0.0,
-        physics_reduced_k2: bool = False,
         kill_if_nan_in_preds: bool = True,
         almost_fair_crps_alpha: float = 1.0, # use 0.95 for AIFS afCRPS
         mae_on_ensemble_mean: bool = True,
@@ -202,7 +201,6 @@ class CombinedLoss:
         self.physics_detach_zwd = physics_detach_zwd
         self.physics_land_only = physics_land_only
         self.physics_zwd_offset_mm = physics_zwd_offset_mm
-        self.physics_reduced_k2 = physics_reduced_k2
         self.almost_fair_crps_alpha = almost_fair_crps_alpha
         
         self.kill_if_nan_in_preds = kill_if_nan_in_preds
@@ -391,7 +389,6 @@ class CombinedLoss:
                 detach_zwd_pred=self.physics_detach_zwd,
                 land_only=self.physics_land_only,
                 offset_mm=eff_offset,
-                reduced_k2=self.physics_reduced_k2,
             )
             if phys is not None:
                 eff_weight = (self.physics_loss_weight if physics_weight_override is None
@@ -420,7 +417,6 @@ class CombinedLoss:
                         preds_normalised=preds_normalised,
                         latitude_weight_enabled=bool(latitude_weight_enabled),
                         land_only=self.physics_land_only,
-                        reduced_k2=self.physics_reduced_k2,
                     )
                 if phys_truth is not None:
                     losses['physics/zwd_consistency_truth'] = phys_truth['consistency']

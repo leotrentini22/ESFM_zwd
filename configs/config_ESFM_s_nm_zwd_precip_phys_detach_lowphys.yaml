@@ -64,13 +64,10 @@ physics_loss_weight: 0.04
 physics_loss_warmup_steps: 2000
 physics_detach_zwd: true
 physics_land_only: true
-# Integrate N_wet with the reduced k2' = k2 - (Mw/Md)*k1 = 22.13 K/hPa instead of the
-# full k2 = 70.4. k2' is the constant that matches a GNSS ZWD defined as ZTD minus a
-# ZHD from *total* surface pressure -- which is how the ZWDX label is produced. This
-# lowers the integral by ~3.3 %, ~7x the size of the Bevis coefficient swap itself.
-# The sd(zwd_bias_mm) -> 0.73 mm criterion in the notes above predates both changes
-# and needs re-deriving against a freshly measured floor.
-physics_reduced_k2: true
+# The physics loss always integrates N_wet with the reduced k2' (~22.13 K/hPa); see
+# utils/physics_constants.py. The sd(zwd_bias_mm) -> 0.73 mm criterion in the notes
+# above predates this and the Bevis swap, and needs re-deriving against a freshly
+# measured floor.
 
 # The validation fix -- see the note in the Run A config for why
 # check_val_every_n_epoch alone yields exactly one validation point on these runs.

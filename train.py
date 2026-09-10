@@ -458,7 +458,6 @@ def main():
         physics_detach_zwd=args.physics_detach_zwd,
         physics_land_only=args.physics_land_only,
         physics_zwd_offset_mm=args.physics_zwd_offset_mm,
-        physics_reduced_k2=args.physics_reduced_k2,
         kill_if_nan_in_preds= args.kill_on_nan_detection,
         surf_var_weights=surf_var_weights,
         atmos_var_weights=atmos_var_weights,

@@ -37,13 +37,9 @@ physics_loss_warmup_steps: 2000
 # purely into the humidity profile. Compare against ESFM_s_nm_zwd_phys_land.
 physics_detach_zwd: true
 physics_land_only: true
-# Integrate N_wet with the reduced k2' = k2 - (Mw/Md)*k1 = 22.13 K/hPa instead of the
-# full k2 = 70.4. k2' is the constant that matches a GNSS ZWD defined as ZTD minus a
-# ZHD from *total* surface pressure -- which is how the ZWDX label is produced. This
-# lowers the integral by ~3.3 %, ~7x the size of the Bevis coefficient swap itself.
-# No physics_zwd_offset_mm is set on this run, so there is no full-k2-calibrated
-# offset to re-measure here.
-physics_reduced_k2: true
+# The physics loss always integrates N_wet with the reduced k2' (~22.13 K/hPa); see
+# utils/physics_constants.py. No physics_zwd_offset_mm is set on this run, so there
+# is no full-k2-calibrated offset to re-measure here.
 use_resolution_specific_patch_tokenizers: false
 load_aurora_pretrain_weights: false
 log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_phys_land_detach_bevis_k2p

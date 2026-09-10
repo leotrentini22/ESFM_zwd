@@ -94,7 +94,11 @@ def _batch(zwd_value=None, seed=0, requires_grad=False, drop=None, land=None):
 
 
 def _offline_zwd(levels_hpa, q_np, t_np, msl_np, t2m_np, z_np):
-    """Same columns through the offline integrator, as [B, T, H, W] mm."""
+    """Same columns through the offline integrator, as [B, T, H, W] mm.
+
+    Passes ``k2=nzwd.K2_PRIME`` to match ``physics_zwd_consistency``, which always
+    integrates with the reduced constant (see utils/physics_zwd.py).
+    """
     levels_sorted, pressure_pa = nzwd.ascending_levels()
     order = np.argsort(levels_hpa)
     coords = {"level": levels_sorted, "latitude": LAT, "longitude": LON}
@@ -111,6 +115,7 @@ def _offline_zwd(levels_hpa, q_np, t_np, msl_np, t2m_np, z_np):
                 xr.DataArray(z_np, dims=dims2, coords=surf_coords),
                 xr.DataArray(t2m_np[b, t_i], dims=dims2, coords=surf_coords),
                 pressure_pa,
+                k2=nzwd.K2_PRIME,
             ).transpose(*dims2).values
     return out
 
