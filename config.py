@@ -211,7 +211,7 @@ def get_parser():
     parser.add_argument("--crps_weight", type=float, default=0.0, help="crps_weight")
     parser.add_argument("--kernel_crps_weight", type=float, default=0.0, help="kernel_crps_weight")
     parser.add_argument("--almost_fair_crps_alpha", type=float, default=1.0, help="alpha parameter [0, 1] for almost fair crps loss. If 1.0, it's fair crps. If 0.95, it's afCRPS from AIFS-CRPS. [default: 1.0]")
-    parser.add_argument("--stats_loss_weight", type=float, default=0.0, help="nll_wstats_loss_weighteight")
+    parser.add_argument("--stats_loss_weight", type=float, default=0.0, help="stats_loss_weight")
     parser.add_argument("--physics_loss_weight", type=float, default=0.0, help="Target weight for the ZWD physics self-consistency loss (integrated q/t/msl vs predicted zwd head). 0 disables it. [default: 0.0]")
     parser.add_argument("--physics_loss_warmup_steps", type=int, default=0, help="Linearly ramp the physics loss weight from 0 to its target over this many global steps. 0 = constant from the start. [default: 0]")
     parser.add_argument("--physics_loss_log_only", action=argparse.BooleanOptionalAction, default=False, help="Compute and log the ZWD physics consistency/bias diagnostics without adding them to the loss. Use on baselines for a fair counterfactual. [default: False]")
