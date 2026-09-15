@@ -46,3 +46,7 @@ scripts/postprocess/step2c*/
 .DS_Store
 *.swp
 .envrc
+lightning_logs
+logs/
+*.pkl
+.worktrees/
