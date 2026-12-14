@@ -55,7 +55,7 @@ add_qk_norm_to_swin3d: true
 str_architecture_size: small
 strategy: ddp
 ddp_find_unused_parameters: true
-load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/ab016/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
 kill_on_nan_detection: true
 val_data_sources:
   - era5_zwd

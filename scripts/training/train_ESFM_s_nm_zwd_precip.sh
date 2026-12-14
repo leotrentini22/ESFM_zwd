@@ -3,17 +3,17 @@
 # Authors: see CONTRIBUTORS.md
 # Licensed under the MIT License. See the LICENSE file in the repository root.
 
-#SBATCH --job-name=train_ESFM_s_nm_zwd_precip          # short name for the job
-#SBATCH --nodes=1                   # number of nodes
+#SBATCH --job-name=train_ESFM_s_nm_zwd_precip_r2          # short name for the job
+#SBATCH --nodes=4                   # number of nodes
 #SBATCH --ntasks-per-node=1         # run 1 task per node
 #SBATCH --gpus-per-node=4           # GPUs per node
 #SBATCH -c 72                       # CPU cores per task
 #SBATCH --mem=460000                # memory per node
 #SBATCH --exclusive
-#SBATCH --time=8:00:00             # total run time (HH:MM:SS)
-#SBATCH --account=a0196
+#SBATCH --time=6:00:00             # total run time (HH:MM:SS)
+#SBATCH --account=ab016
 ##SBATCH --partition=debug          # use cluster default partition
-#SBATCH --output=logs/train_ESFM_s_nm_zwd_precip.out  # output log file
+#SBATCH --output=logs/train_ESFM_s_nm_zwd_precip_r2.out  # output log file
 
 # ------------------------------------------------------------------------------
 # Environment setup

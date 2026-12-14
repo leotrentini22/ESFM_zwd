@@ -36,7 +36,7 @@
 #SBATCH --mem=460000                # memory per node
 #SBATCH --exclusive
 #SBATCH --time=2:00:00             # total run time (HH:MM:SS)
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 ##SBATCH --partition=debug          # use cluster default partition
 #SBATCH --output=logs/train_ESFM_s_nm_zwd_precip_smoke.out  # output log file
 

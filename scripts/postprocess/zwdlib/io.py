@@ -13,7 +13,7 @@ import xarray as xr
 from utils.physics_constants import G
 
 WB2_DEFAULT = "/capstor/store/cscs/swissai/weatherbench/weatherbench2_original"
-ZWDX_DEFAULT = "/capstor/store/cscs/swissai/a01/ZWDX/era5/zwd_data_1h_lead_time.zarr"
+ZWDX_DEFAULT = "/capstor/store/cscs/swissai/ab016/ZWDX/era5/zwd_data_1h_lead_time.zarr"
 
 # Surface geopotential goes by different names depending on the archive.
 GEOPOTENTIAL_NAMES = ("geopotential_at_surface", "z", "orography")

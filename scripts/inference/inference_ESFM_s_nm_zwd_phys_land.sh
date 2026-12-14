@@ -18,7 +18,7 @@
 #SBATCH --mem=460000
 #SBATCH --exclusive
 #SBATCH --time=1:00:00
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 #SBATCH --partition=debug
 #SBATCH --output=logs/inference_ESFM_s_nm_zwd_phys_land%j.out
 
@@ -70,6 +70,7 @@ srun --ntasks=$SLURM_JOB_NUM_NODES \
       --rdzv_endpoint=$MASTER_ADDR:$MASTER_PORT \\
       inference.py \\
         --config ./configs/config_ESFM_s_nm_zwd_phys_land.yaml \\
+        --ckpt_name model_ckpt-step=5000-loss_train=0.07.ckpt \\
         --use_test_set_from_config \\
         --use_inds_subset \\
         --subset_n 24 \\

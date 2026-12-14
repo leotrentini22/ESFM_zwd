@@ -8,7 +8,7 @@
 # config's 2020 test window.
 #
 # Added 2026-09-01: this arm never had an inference wrapper, because it was scored off
-# the checkpoints archived in a0196 rather than by a standalone job. It needs one now
+# the checkpoints archived in ab016 (ESFM_phys_checkpoints/pre_k2p) rather than by a standalone job. It needs one now
 # so predictions can be chained onto training with --dependency=afterok.
 #
 # Sampling and saved variables are copied verbatim from
@@ -36,7 +36,7 @@
 #SBATCH --mem=460000
 #SBATCH --exclusive
 #SBATCH --time=1:00:00
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 #SBATCH --partition=normal
 #SBATCH --output=logs/inference_ESFM_s_nm_zwd_precip_phys_detach_lowphys_bevis_k2p%j.out
 

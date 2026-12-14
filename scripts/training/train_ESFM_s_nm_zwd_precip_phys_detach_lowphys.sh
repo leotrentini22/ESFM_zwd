@@ -16,7 +16,7 @@
                                    # nozwd control has. Scoring still happens at the matched
                                    # steps 9000-11000, so the longer budget only adds
                                    # checkpoints -- it does not break the comparison.
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 ##SBATCH --partition=debug          # use cluster default partition
 #SBATCH --output=logs/train_ESFM_s_nm_zwd_precip_phys_detach_lowphys_bevis_k2p.out  # output log file
 

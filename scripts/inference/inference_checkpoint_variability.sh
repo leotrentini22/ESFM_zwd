@@ -149,7 +149,7 @@ rm -rf ${logdir}/tmp_predictions_test_set_subset
   sbatch --job-name="${TAG}_${run}" \
          --nodes=1 --ntasks-per-node=1 --gpus-per-node=4 -c 72 \
          --mem=460000 --exclusive --time=03:00:00 \
-         --account=a0196 --partition=normal \
+         --account=ab016 --partition=normal \
          --output="$WORKDIR/logs/${TAG}_${run}_%j.out" \
          --wrap="
 set -e

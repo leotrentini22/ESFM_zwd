@@ -95,7 +95,7 @@ def compute_dp(pressure_pa, surface_pressure, level_dim="level"):
     return dp_masked
 
 
-def compute_nwet_zwd(q, t, dp, pressure_pa, dim="level", k2=K2):
+def compute_nwet_zwd(q, t, dp, pressure_pa, dim="level", k2=K2_PRIME):
     """ZWD [mm] via direct per-level wet-refractivity integration in p-coords.
 
     ``ZWD = 1e-6 * sum_level [ N_wet * (Rd * Tv) / (g * p) * dp ]``, times 1000 mm/m.
@@ -107,13 +107,17 @@ def compute_nwet_zwd(q, t, dp, pressure_pa, dim="level", k2=K2):
         dp: Pressure layer thicknesses [Pa].
         pressure_pa: 1D pressure levels [Pa], sorted ascending.
         dim: Level dimension name.
-        k2: Refractivity constant on the ``e/T`` term [K/hPa].  Defaults to the full
-            :data:`~utils.physics_constants.K2` (Bevis et al. 1994, consistent with
-            NGL processing), the convention every existing result was produced with.
-            Pass :data:`~utils.physics_constants.K2_PRIME` to get the Davis et al.
-            (1985) reduced constant that matches a GNSS ZWD defined as
+        k2: Refractivity constant on the ``e/T`` term [K/hPa].  Defaults to the
+            reduced :data:`~utils.physics_constants.K2_PRIME` (Davis et al. 1985),
+            the constant that matches a GNSS ZWD defined as
             ``ZTD - ZHD(total surface pressure)`` -- see the long note in
-            ``utils/physics_constants.py``.
+            ``utils/physics_constants.py``. This is what the training physics loss
+            (``utils/physics_zwd.py::physics_zwd_consistency``) has used
+            unconditionally since 2026-09-10; the analysis in
+            ``reference_offset.py`` showed the full :data:`~utils.physics_constants.K2`
+            (Bevis et al. 1994) explains ~80-100% of the reference offset, i.e. it
+            was mostly a convention mismatch, not signal. Pass ``K2`` explicitly
+            only to reproduce a *pre-2026-09-10* result.
     """
     p_da = xr.DataArray(pressure_pa, dims=[dim], coords={dim: pressure_pa / 100.0})
 
@@ -127,13 +131,14 @@ def compute_nwet_zwd(q, t, dp, pressure_pa, dim="level", k2=K2):
     return 1e-6 * integrand.sum(dim=dim) * 1000.0      # [mm]
 
 
-def integrate_zwd(q, t, msl, z_sfc, t2m, pressure_pa, ps=None, k2=K2):
+def integrate_zwd(q, t, msl, z_sfc, t2m, pressure_pa, ps=None, k2=K2_PRIME):
     """13-level wet-refractivity ZWD [mm] for a single time (dims level, lat, lon).
 
     Thin wrapper over :func:`estimate_surface_pressure` + :func:`compute_dp` +
     :func:`compute_nwet_zwd`, so every caller uses the exact same integration
     path.  If ``ps`` is None the loss's MSLP+geopotential estimate is used.
-    ``k2`` is forwarded to :func:`compute_nwet_zwd`.
+    ``k2`` is forwarded to :func:`compute_nwet_zwd` -- see there for why it
+    defaults to :data:`~utils.physics_constants.K2_PRIME`.
     """
     if ps is None:
         ps = estimate_surface_pressure(msl, z_sfc, t_sfc=t2m)
@@ -141,7 +146,7 @@ def integrate_zwd(q, t, msl, z_sfc, t2m, pressure_pa, ps=None, k2=K2):
     return compute_nwet_zwd(q, t, dp, pressure_pa, dim="level", k2=k2)
 
 
-def compute_zwd_integrated(ds, every_n=1, label="", z_sfc=None, k2=K2):
+def compute_zwd_integrated(ds, every_n=1, label="", z_sfc=None, k2=K2_PRIME):
     """Integrate ZWD [mm] over a whole prediction/target dataset.
 
     Dataset-level pipeline around :func:`integrate_zwd`: sniffs level and MSLP
@@ -154,7 +159,7 @@ def compute_zwd_integrated(ds, every_n=1, label="", z_sfc=None, k2=K2):
         z_sfc: Surface geopotential [m^2/s^2].  Without it MSLP is used as the
             surface pressure, which overestimates ZWD over mountains.
         k2: Refractivity constant on the ``e/T`` term, forwarded to
-            :func:`compute_nwet_zwd`.  Defaults to the full :data:`K2`.
+            :func:`compute_nwet_zwd`.  Defaults to the reduced :data:`K2_PRIME`.
 
     Returns:
         xr.DataArray of integrated ZWD in mm.
@@ -189,7 +194,7 @@ def compute_zwd_integrated(ds, every_n=1, label="", z_sfc=None, k2=K2):
         print(f"  {prefix}WARNING: No surface geopotential — using MSLP as surface pressure.")
         print(f"  {prefix}         This overestimates ZWD over mountains!")
 
-    k2_note = "" if k2 == K2 else f", reduced k2'={k2:.3f}"
+    k2_note = "" if k2 == K2_PRIME else f", non-default k2={k2:.3f}"
     print(f"  {prefix}Computing integration (direct N_wet{k2_note})...", flush=True)
     dp = compute_dp(pressure_pa, ps, level_dim="level")
     zwd = compute_nwet_zwd(q, t, dp, pressure_pa, dim="level", k2=k2)

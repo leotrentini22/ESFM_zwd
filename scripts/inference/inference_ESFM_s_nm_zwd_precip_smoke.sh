@@ -31,7 +31,7 @@
 #SBATCH --mem=460000
 #SBATCH --exclusive
 #SBATCH --time=0:30:00
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 #SBATCH --partition=debug
 #SBATCH --output=logs/inference_ESFM_s_nm_zwd_precip_smoke%j.out
 

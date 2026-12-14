@@ -11,7 +11,7 @@
 #SBATCH --mem=460000                # memory per node
 #SBATCH --exclusive
 #SBATCH --time=8:00:00             # total run time (HH:MM:SS)
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 ##SBATCH --partition=normal          # use cluster default partition
 #SBATCH --output=logs/train_ESFM_s_nm_zwd_phys_land_detach_bevis_k2p.out  # output log file
 

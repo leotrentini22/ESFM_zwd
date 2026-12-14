@@ -92,7 +92,7 @@ def _layer_thickness(pressure_pa: torch.Tensor, ps: torch.Tensor) -> torch.Tenso
 
 
 def compute_zwd_mm(q: torch.Tensor, t: torch.Tensor, pressure_pa: torch.Tensor,
-                   ps: torch.Tensor, k2: float = K2) -> torch.Tensor:
+                   ps: torch.Tensor, k2: float = K2_PRIME) -> torch.Tensor:
     """ZWD [mm] via direct per-level wet-refractivity integration in p-coords.
 
     ZWD = 1e-6 * sum_level [ N_wet * (Rd * Tv) / (g * p) * dp ], * 1000 mm/m.
@@ -102,11 +102,12 @@ def compute_zwd_mm(q: torch.Tensor, t: torch.Tensor, pressure_pa: torch.Tensor,
         t:  Temperature [K], shape [..., L, H, W].
         pressure_pa: Pressure levels [Pa], 1D [L], sorted ascending.
         ps: Surface pressure [Pa], shape [..., H, W].
-        k2: Refractivity constant on the ``e/T`` term [K/hPa]. Defaults to the full
-            ``K2`` (Bevis et al. 1994, consistent with NGL processing), the convention
-            every existing run used. Pass ``K2_PRIME`` for the reduced Davis et al.
-            (1985) constant matching a ``ZTD - ZHD(total ps)`` label -- see the note
-            in ``utils/physics_constants.py``.
+        k2: Refractivity constant on the ``e/T`` term [K/hPa]. Defaults to the
+            reduced ``K2_PRIME`` (Davis et al. 1985), the constant that matches a
+            GNSS ZWD defined as ``ZTD - ZHD(total ps)`` -- see the note in
+            ``utils/physics_constants.py``. Pass ``K2`` for the full Bevis et al.
+            (1994) constant, the convention every *pre-2026-09-10* run used and
+            which historical-reproduction callers may still want explicitly.
     """
     dp = _layer_thickness(pressure_pa, ps)            # [..., L, H, W]
     view = (1,) * (q.dim() - 3) + (pressure_pa.shape[0], 1, 1)

@@ -17,7 +17,7 @@
 #SBATCH --mem=460000
 #SBATCH --exclusive
 #SBATCH --time=1:00:00
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 #SBATCH --output=logs/inference_ESFM_s_nm_zwd%j.out
 
 source /users/$USER/.wandb_env

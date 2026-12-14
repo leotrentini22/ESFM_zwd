@@ -150,7 +150,7 @@ echo "       walltime $walltime for ${#steps_todo[@]} step(s)"
 sbatch --job-name="infer_${RUN}" \
        --nodes=1 --ntasks-per-node=1 --gpus-per-node=4 -c 72 \
        --mem=460000 --exclusive --time="$walltime" \
-       --account=a0196 --partition=normal \
+       --account=ab016 --partition=normal \
        --output="$WORKDIR/logs/infer_${RUN}_%j.out" \
        --wrap="
 set -e

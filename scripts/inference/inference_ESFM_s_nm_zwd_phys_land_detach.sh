@@ -19,7 +19,7 @@
 #SBATCH --mem=460000
 #SBATCH --exclusive
 #SBATCH --time=1:00:00
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 #SBATCH --partition=normal
 #SBATCH --output=logs/inference_ESFM_s_nm_zwd_phys_land_detach_bevis_k2p%j.out
 

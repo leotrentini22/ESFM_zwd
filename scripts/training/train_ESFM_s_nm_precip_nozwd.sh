@@ -3,26 +3,19 @@
 # Authors: see CONTRIBUTORS.md
 # Licensed under the MIT License. See the LICENSE file in the repository root.
 
-#SBATCH --job-name=train_ESFM_s_nm_precip_nozwd          # short name for the job
-#SBATCH --nodes=1                   # number of nodes
+#SBATCH --job-name=train_ESFM_s_nm_precip_nozwd_r2          # short name for the job
+#SBATCH --nodes=4                   # number of nodes
 #SBATCH --ntasks-per-node=1         # run 1 task per node
 #SBATCH --gpus-per-node=4           # GPUs per node
 #SBATCH -c 72                       # CPU cores per task
 #SBATCH --mem=460000                # memory per node
 #SBATCH --exclusive
-# 8:00:00 for the cold start (2026-08-14), which reached step ~9144 before the walltime
-# killed it -- 856 steps short of the 10000 the arm has to be scored at. The resume
-# only needs 9144 -> 11000, i.e. ~1856 steps at ~3.19 s/it = ~1.7 h. 2:30:00 covers
-# that with margin and schedules far sooner than an 8 h ask; a full 8 h would overshoot
-# to ~step 18000 and write ~14 checkpoints nothing scores. Raise it if you want the
-# epoch-1 boundary (step 13146) and its validation pass.
-#SBATCH --time=2:30:00             # total run time (HH:MM:SS)
-#SBATCH --account=a0196
+# 4 nodes / 16 GPUs, 6 h: same recipe as the other post-k2' _r2 runs.
+#SBATCH --time=6:00:00             # total run time (HH:MM:SS)
+#SBATCH --account=ab016
 ##SBATCH --partition=debug          # use cluster default partition
-# %j keeps each leg in its own file. The config sets `resume: true`, so re-submitting
-# this script continues from last.ckpt rather than starting over -- without %j the
-# resume would truncate the previous leg's log (the 2026-08-14 leg is 36 MB).
-#SBATCH --output=logs/train_ESFM_s_nm_precip_nozwd_%j.out  # output log file
+# `resume: true` in the config: re-submitting continues from last.ckpt and appends to this log.
+#SBATCH --output=logs/train_ESFM_s_nm_precip_nozwd_r2.out  # output log file
 
 # ------------------------------------------------------------------------------
 # Environment setup

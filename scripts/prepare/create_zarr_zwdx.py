@@ -5,7 +5,7 @@ from tqdm import tqdm
 import pandas as pd
 import numpy as np
 
-dataset_path = "/capstor/store/cscs/swissai/a01/ZWDX/era5/"
+dataset_path = "/capstor/store/cscs/swissai/ab016/ZWDX/era5/"
 zwd_path = Path(dataset_path)
 
 output_zarr_path = os.path.join(dataset_path, "zwd_data_1h_lead_time.zarr")

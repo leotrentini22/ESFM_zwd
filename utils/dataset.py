@@ -117,7 +117,7 @@ def _init_prng():
 class ScalarCO2Mapper:
     def __init__(
             self,
-            co2_path: str = '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv',
+            co2_path: str = '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv',
             co2_fullname: str='global_CO2',
             lead_time_h: int=6,
             inds = None,
@@ -183,7 +183,7 @@ class WeatherBench2Raw(Dataset):
         atmos_vars: list[str] = None,
         atmos_levels = np.asarray([50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 850, 925, 1000], dtype=np.int32),
         dict_stats: Optional[dict[str, tuple[float, float]]] = None, 
-        co2_path: str = '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv',
+        co2_path: str = '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv',
         is_global_observation: bool = True,
         grid_resolution: float = 0.25,
         lead_time_h: int = 6, # lead time in hours for the forecast task
@@ -2144,7 +2144,7 @@ class WeatherBench2Multi(WeatherBench2Raw):
         atmos_vars: list[str] = None,
         atmos_levels = np.asarray([50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 850, 925, 1000], dtype=np.int32),
         dict_stats: Optional[dict[str, tuple[float, float]]] = None, 
-        co2_path: str = '/capstor/store/cscs/swissai/a01/hydrological_data/global_annual_CO2.csv',
+        co2_path: str = '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv',
         is_global_observation: bool = True,
         grid_resolution: float = 0.25,
         lead_time_h: int = 6, # lead time in hours for the forecast task
@@ -2363,7 +2363,7 @@ class MODISDataset(WeatherBench2Raw):
         atmos_levels = np.asarray([1000,], dtype=np.int32),
         variable_name_mapping: dict = None,
         # dict_stats: Optional[dict[str, tuple[float, float]]] = None, 
-        co2_path: str = '/capstor/store/cscs/swissai/a01/hydrological_data/global_annual_CO2.csv',
+        co2_path: str = '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv',
         is_global_observation: bool = True,
         grid_resolution: float = 0.25,
         lead_time_h: int = 6, # lead time in hours for the forecast task
