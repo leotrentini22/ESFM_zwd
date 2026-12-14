@@ -50,3 +50,8 @@ lightning_logs
 logs/
 *.pkl
 .worktrees/
+scripts/postprocess/*_output/
+scripts/postprocess/restab_mechanism_*/
+
+# Private notes and figures (not part of the code)
+docs/

@@ -2,7 +2,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --account=a0196
+#SBATCH --account=ab016
 #SBATCH --time=00:30:00
 #SBATCH --partition=debug
 #SBATCH --output=logs/%x_%j.out

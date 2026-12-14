@@ -22,14 +22,17 @@ It also recomputes r with the *true* ERA5 surface pressure (WB2 `surface_pressur
 instead of the loss's MSLP-based estimate, to attribute how much of (a) is just the
 surface-pressure estimation.
 
-  (c) refractivity-constant convention -> a third candidate, added 2026-09-01. The
-      integrator uses the *full* k2 = 70.4, but an operational GNSS ZWD (ZTD minus
-      a ZHD computed from total surface pressure) is defined against the *reduced*
-      k2' = k2 - (Mw/Md)*k1 ~= 22.13. Under `--reduced-k2` (default on) the same r is
-      recomputed with k2', so the two can be compared directly: whatever the switch
-      removes from r was never GNSS signal, it was a convention mismatch.
+  (c) refractivity-constant convention -> settled 2026-09-10. r is now integrated
+      with the *reduced* k2' = k2 - (Mw/Md)*k1 ~= 22.13 by default (zwdlib.physics's
+      own default), matching the operational GNSS ZWD (ZTD minus a ZHD computed from
+      total surface pressure) and the training physics loss, which has used k2'
+      unconditionally since that date. The 2018 baseline run showed k2' explains
+      ~80-100% of r almost everywhere (global bias +6.3mm -> +0.8mm, land ex-Antarctica
+      +4.7mm -> ~0.0mm): most of what looked like (a)/(b) signal was a constants
+      mismatch. `--also-legacy-k2` (default off) recomputes the old *full* k2 = 70.4
+      integral alongside, only to reproduce or compare against a pre-2026-09-10 number.
 
-Run with:  ./launch.sh reference_offset.py [--year 2018] [--n-times 48] [--no-reduced-k2]
+Run with:  ./launch.sh reference_offset.py [--year 2018] [--n-times 48] [--also-legacy-k2]
 """
 
 import argparse
@@ -44,6 +47,7 @@ import matplotlib.pyplot as plt
 from zwdlib import io as zio
 from zwdlib.physics import G, K2, K2_PRIME, ascending_levels, integrate_zwd
 from zwdlib.plots import map_panel, subsample_scatter, symmetric_vmax
+from zwdlib.regions import build_spatial_regions, lat_band_masks
 from zwdlib.stats import cos_weighted_mean, region_stats, spatial_corr
 
 
@@ -60,11 +64,14 @@ def main():
                         "are a high-leverage cluster: ZWDX there exceeds any physical "
                         "integral by tens of mm, pulling land r negative. Set to -90 to "
                         "put all land in land_ex_antarctica.")
-    p.add_argument("--reduced-k2", action=argparse.BooleanOptionalAction, default=True,
-                   help="Also recompute r with the reduced refractivity constant "
-                        f"k2' = {K2_PRIME:.3f} (vs the full k2 = {K2}), which is the "
-                        "constant matching a GNSS ZWD defined as ZTD - ZHD(total ps). "
-                        "Adds one extra integration per timestep. [default: on]")
+    p.add_argument("--also-legacy-k2", action=argparse.BooleanOptionalAction, default=False,
+                   help="Also recompute r with the full (legacy, pre-2026-09-10) "
+                        f"refractivity constant k2 = {K2} (vs. the reduced k2' = "
+                        f"{K2_PRIME:.3f} used by default everywhere, matching the "
+                        "training physics loss). This comparison is what showed k2' "
+                        "explains ~80-100%% of r; only needed to reproduce an old "
+                        "number now. Adds one extra integration per timestep. "
+                        "[default: off]")
     args = p.parse_args()
     os.makedirs(args.plot_dir, exist_ok=True)
 
@@ -81,14 +88,6 @@ def main():
     elev = (z_sfc / G).values                         # surface elevation [m]
     land = zio.load_land_mask(wb2)
 
-    # Antarctica is land, so it enters every land number and can carry them on its own:
-    # south of ~60S ZWDX sits well above any physical integral, which drags land r
-    # *negative*. Split it out so the land figure can be read with and without it.
-    # Same convention and default as compare_models.py's --antarctica-lat.
-    south = (lat <= args.antarctica_lat)[:, None]
-    land_ex_ant = land & ~south
-    antarctica = land & south
-
     # --- choose sample times present in both datasets ---
     wb2_t = wb2.time.values
     in_year = (wb2_t >= np.datetime64(f"{args.year}-01-01")) & (wb2_t < np.datetime64(f"{args.year + 1}-01-01"))
@@ -103,7 +102,7 @@ def main():
 
     # --- running accumulators over sampled times ---
     shape = (len(lat), len(lon))
-    acc = {k: np.zeros(shape) for k in ("int", "int_trueps", "int_k2p", "ext", "cnt")}
+    acc = {k: np.zeros(shape) for k in ("int", "int_trueps", "int_legacy", "ext", "cnt")}
 
     for i, t in enumerate(times):
         ts = np.datetime64(t)
@@ -114,12 +113,13 @@ def main():
         t2m = sub["2m_temperature"].compute()
         ps_true = sub["surface_pressure"].compute()
 
+        # k2' (reduced) is zwdlib.physics's own default, matching the training loss.
         zwd_est = integrate_zwd(q, temp, msl, z_sfc, t2m, pressure_pa, ps=None).values
         zwd_true = integrate_zwd(q, temp, msl, z_sfc, t2m, pressure_pa, ps=ps_true).values
         # Same estimated-ps path as zwd_est, only the e/T refractivity constant differs,
-        # so (zwd_est - zwd_k2p) isolates the convention effect with nothing else moving.
-        zwd_k2p = (integrate_zwd(q, temp, msl, z_sfc, t2m, pressure_pa, ps=None,
-                                 k2=K2_PRIME).values if args.reduced_k2 else None)
+        # so (zwd_legacy - zwd_est) isolates the convention effect with nothing else moving.
+        zwd_legacy = (integrate_zwd(q, temp, msl, z_sfc, t2m, pressure_pa, ps=None,
+                                    k2=K2).values if args.also_legacy_k2 else None)
 
         ext = zwdx.sel(time=np.datetime64(ts, "h")).compute()
         if len(ext.latitude) != len(lat) or not np.allclose(ext.latitude.values, lat, atol=0.02):
@@ -129,8 +129,8 @@ def main():
         valid = np.isfinite(zwd_est) & np.isfinite(ext)
         acc["int"] += np.where(valid, zwd_est, 0.0)
         acc["int_trueps"] += np.where(valid, zwd_true, 0.0)
-        if zwd_k2p is not None:
-            acc["int_k2p"] += np.where(valid, zwd_k2p, 0.0)
+        if zwd_legacy is not None:
+            acc["int_legacy"] += np.where(valid, zwd_legacy, 0.0)
         acc["ext"] += np.where(valid, ext, 0.0)
         acc["cnt"] += valid
         if (i + 1) % 10 == 0:
@@ -140,42 +140,24 @@ def main():
     mean_int = acc["int"] / cnt
     mean_int_trueps = acc["int_trueps"] / cnt
     mean_ext = acc["ext"] / cnt
-    r = mean_int - mean_ext                      # reference offset (estimated ps, = loss)
-    r_trueps = mean_int_trueps - mean_ext        # with true surface pressure
-    mean_int_k2p = acc["int_k2p"] / cnt if args.reduced_k2 else None
-    r_k2p = mean_int_k2p - mean_ext if args.reduced_k2 else None   # with reduced k2'
+    r = mean_int - mean_ext                       # reference offset (k2', = loss convention)
+    r_trueps = mean_int_trueps - mean_ext         # with true surface pressure
+    mean_int_legacy = acc["int_legacy"] / cnt if args.also_legacy_k2 else None
+    r_legacy = mean_int_legacy - mean_ext if args.also_legacy_k2 else None   # with full (legacy) k2
 
     # ---------------- statistics ----------------
-    highterr = elev > 1000.0
-
-    # `highterr` and `antarctica` overlap heavily -- most of the East Antarctic plateau
-    # is >1000 m -- so neither one alone says whether elevation matters *independently*
-    # of the ice sheet. Split land three ways on (Antarctica, elevation) so the two
-    # effects can be read apart:
-    #   land_lowterr_ex_ant : the cleanest sample, no ice sheet and no orography
-    #   land_highterr_ex_ant: high terrain that is NOT Antarctica
-    # If r is positive in the first and negative in the second, elevation carries a
-    # real signal of its own; if the second is ~0, the negative high-terrain number was
-    # Antarctica all along.
-    land_lowterr_ex_ant = land_ex_ant & ~highterr
-    land_highterr_ex_ant = land_ex_ant & highterr
-
-    # Elevation bands over non-Antarctic land. The aggregate ">1000 m" number cannot
-    # answer where to put a training mask's threshold: if the bias is concentrated
-    # above ~2000 m then a 2000 m cut removes it while keeping nearly every GNSS
-    # station (only 3 % sit above 2000 m, vs 14 % above 1000 m), and the choice is
-    # free. If the 1000-2000 m band is just as biased, it is a real trade-off between
-    # a clean constraint and observational coverage. Measure, do not assume.
-    elev_bands = {
-        "elev_0-500m": (0.0, 500.0), "elev_500-1000m": (500.0, 1000.0),
-        "elev_1000-2000m": (1000.0, 2000.0), "elev_2000-3000m": (2000.0, 3000.0),
-        "elev_>3000m": (3000.0, 1e9),
-    }
-    elev_masks = {n: land_ex_ant & (elev > lo) & (elev <= hi)
-                  for n, (lo, hi) in elev_bands.items()}
-    bands = {"tropics |lat|<30": np.abs(lat) < 30,
-             "mid 30-60": (np.abs(lat) >= 30) & (np.abs(lat) < 60),
-             "high >60": np.abs(lat) >= 60}
+    # Region masks (land/Antarctica/elevation bands) live in zwdlib.regions, shared
+    # with seasonal_offset.py so the two analyses can't silently use different regions
+    # for a name that reads the same. See its docstring for the Antarctica/elevation
+    # split rationale.
+    spatial_regions, region_extra = build_spatial_regions(lat, elev, land, args.antarctica_lat)
+    land_ex_ant = region_extra["land_ex_ant"]
+    antarctica = region_extra["antarctica"]
+    highterr = region_extra["highterr"]
+    elev_masks = region_extra["elev_masks"]
+    land_lowterr_ex_ant = spatial_regions["land_lowterr_ex_ant"]
+    land_highterr_ex_ant = spatial_regions["land_highterr_ex_ant"]
+    bands = lat_band_masks(lat)
 
     stats = {
         "year": args.year, "n_times": len(times),
@@ -210,34 +192,28 @@ def main():
         },
     }
 
-    # --- (c) refractivity-constant convention ---------------------------------------
-    # The same r, integrated with the reduced k2' instead of the full k2. Everything
-    # else (ps path, levels, dp, label) is identical, so the difference between the two
-    # blocks is purely the convention. Read `delta_mm` as "how much of r was never GNSS
-    # signal": if r_reduced_k2 collapses towards 0, r was largely a constants artifact.
-    if args.reduced_k2:
-        # 2D masks so region_stats and cos_weighted_mean can share the same regions.
+    # --- (c) refractivity-constant convention: legacy comparison only ---------------
+    # `r` above already uses the reduced k2' (zwdlib.physics's default, matching the
+    # training loss). This block optionally recomputes the same r with the old, full
+    # k2 -- the convention every pre-2026-09-10 run used -- purely to reproduce or
+    # sanity-check against a historical number. Everything else (ps path, levels, dp,
+    # label) is identical, so the difference is purely the convention. This question
+    # is settled (see module docstring): k2' explains ~80-100% of r almost everywhere.
+    if args.also_legacy_k2:
+        # Same spatial regions as above, plus the lat bands broadcast to 2D so
+        # region_stats and cos_weighted_mean can share one `regions` dict for both.
         as2d = lambda m1d: np.broadcast_to(m1d[:, None], r.shape)
-        regions = {
-            "global": None,
-            "land": land,
-            "land_ex_antarctica": land_ex_ant,
-            "land_lowterr_ex_ant": land_lowterr_ex_ant,
-            "land_highterr_ex_ant": land_highterr_ex_ant,
-            "antarctica": antarctica,
-            **elev_masks,
-            "ocean": ~land,
-            "high_terrain_>1000m": highterr,
-            **{name: as2d(mask) for name, mask in bands.items()},
-        }
-        d_int = mean_int_k2p - mean_int          # always negative: k2' < k2
-        stats["r_reduced_k2"] = {name: region_stats(r_k2p, lat, spatialmask=m)
-                                 for name, m in regions.items()}
+        regions = {**spatial_regions,
+                   **{name: as2d(mask) for name, mask in bands.items()}}
+        d_int = mean_int_legacy - mean_int        # always positive: legacy k2 > k2'
+        stats["r_legacy_full_k2"] = {name: region_stats(r_legacy, lat, spatialmask=m)
+                                     for name, m in regions.items()}
         stats["k2_convention"] = {
-            "k2_full": K2, "k2_reduced": K2_PRIME,
-            "mean_int_k2_full_mm": stats["mean_int_mm"],
-            "mean_int_k2_reduced_mm": cos_weighted_mean(mean_int_k2p, lat),
-            # Per-region effect of the switch on the integral, and hence on r one-for-one.
+            "k2_reduced_default": K2_PRIME, "k2_legacy_full": K2,
+            "mean_int_k2_reduced_mm": stats["mean_int_mm"],
+            "mean_int_k2_legacy_mm": cos_weighted_mean(mean_int_legacy, lat),
+            # Per-region effect of the (legacy full k2 - default k2') switch on the
+            # integral, and hence on r one-for-one.
             "delta_int_mm": {name: cos_weighted_mean(d_int, lat, m)
                              for name, m in regions.items()},
             "delta_int_frac": {name: (cos_weighted_mean(d_int, lat, m)
@@ -258,7 +234,7 @@ def main():
     stats_path = os.path.join(args.plot_dir, "reference_offset_stats.json")
     with open(stats_path, "w") as f:
         json.dump(stats, f, indent=2)
-    print("\n===== reference offset r = I(q_ERA5) - ZWDX (cos-lat weighted) =====")
+    print(f"\n===== reference offset r = I(q_ERA5) - ZWDX, k2'={K2_PRIME:.2f} (cos-lat weighted) =====")
     print(json.dumps(stats, indent=2))
 
     # ---------------- plots ----------------
@@ -274,7 +250,7 @@ def main():
 
     panel(axes[0, 0], mean_ext, "ZWDX label Z [mm]", "Blues", 0, vmax_z)
     panel(axes[0, 1], mean_int, "Integrated I(q_ERA5) [mm]", "Blues", 0, vmax_z)
-    panel(axes[0, 2], r, "Offset r (est. ps) [mm]", "RdBu_r", -vmax_r, vmax_r)
+    panel(axes[0, 2], r, "Offset r (est. ps, k2') [mm]", "RdBu_r", -vmax_r, vmax_r)
     panel(axes[1, 0], np.where(land, r, np.nan), "r over land [mm]", "RdBu_r", -vmax_r, vmax_r)
     panel(axes[1, 1], r_trueps, "r with TRUE ps [mm]", "RdBu_r", -vmax_r, vmax_r)
 
@@ -295,14 +271,14 @@ def main():
     print(f"\nSaved figure: {out}")
     print(f"Saved stats:  {stats_path}")
 
-    # --- the two conventions side by side, on one shared scale ---
-    if args.reduced_k2:
+    # --- default (k2') vs legacy (full k2), side by side on one shared scale ---
+    if args.also_legacy_k2:
         fig2, ax2 = plt.subplots(1, 2, figsize=(14, 4.2),
                                  subplot_kw={"projection": ccrs.PlateCarree()})
         fig2.suptitle(f"Reference offset r under both refractivity conventions "
                       f"({args.year}, n={len(times)})", fontsize=12)
-        panel(ax2[0], r, f"r with full k2={K2} [mm]", "RdBu_r", -vmax_r, vmax_r)
-        panel(ax2[1], r_k2p, f"r with reduced k2'={K2_PRIME:.2f} [mm]",
+        panel(ax2[0], r_legacy, f"r with legacy full k2={K2} [mm]", "RdBu_r", -vmax_r, vmax_r)
+        panel(ax2[1], r, f"r with default reduced k2'={K2_PRIME:.2f} [mm]",
               "RdBu_r", -vmax_r, vmax_r)
         fig2.tight_layout()
         out2 = os.path.join(args.plot_dir, f"zwd_reference_offset_k2_{args.year}.png")
@@ -311,11 +287,11 @@ def main():
         print(f"Saved figure: {out2}")
 
         print("\n----- refractivity-constant convention: r both ways [mm] -----")
-        print(f"{'region':<22}{'r (k2)':>10}{'r (k2p)':>10}{'delta I':>10}{'delta %':>9}")
-        for name in stats["r_reduced_k2"]:
+        print(f"{'region':<22}{'r (legacy k2)':>14}{'r (k2p, default)':>18}{'delta I':>10}{'delta %':>9}")
+        for name in stats["r_legacy_full_k2"]:
             print(f"{name:<22}"
-                  f"{stats['r_estimated_ps'][name]['bias_mm']:>10.2f}"
-                  f"{stats['r_reduced_k2'][name]['bias_mm']:>10.2f}"
+                  f"{stats['r_legacy_full_k2'][name]['bias_mm']:>14.2f}"
+                  f"{stats['r_estimated_ps'][name]['bias_mm']:>18.2f}"
                   f"{stats['k2_convention']['delta_int_mm'][name]:>10.2f}"
                   f"{100 * stats['k2_convention']['delta_int_frac'][name]:>9.2f}")
 

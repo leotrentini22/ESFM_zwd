@@ -16,6 +16,7 @@ sbatch --time=02:00:00 launch.sh <script.py> [args...]   # override SLURM settin
 | `compare_zarrs.py` | How does a finetuned run's ZWD compare to the target — both the directly predicted head and the q/T-integrated field, optionally against a baseline run? |
 | `compare_vs_external.py` | Does our integrator reproduce an independently produced ZWD product for a given day? (Sanity check of the integration itself.) |
 | `reference_offset.py` | **Step 1.** What is `r = I(q_ERA5) − Z`, and is it an integration artifact (correlates with orography) or a genuine ERA5-q bias vs GNSS (correlates with humid regimes)? |
+| `seasonal_offset.py` | **Step 1b.** Does `r` depend on time of year, on top of Step 1's latitude/elevation dependence — e.g. is the high-latitude residual that survives the k2' fix winter-driven or year-round? |
 | `compare_models.py` | **Step 2c.** Across a no-physics baseline and its physics variants: how do predicted and integrated ZWD compare to ZWDX, how does `q` shift per level, and does `Δ zwd_int` correlate with `r`? |
 
 Example invocations:
@@ -50,6 +51,7 @@ P=/iopsstor/scratch/cscs/ltrentini/ESFM_outputs
     --external zwd_20200801.zarr --static static_vars.nc --date 2020-08-01
 
 ./launch.sh reference_offset.py --year 2018 --n-times 48
+./launch.sh seasonal_offset.py --year 2018 --n-times-per-season 24
 ./launch.sh compare_models.py --limit-times 10        # smoke test
 
 # the step-2c comparison as actually run (~7 min): fixed colour scales, explicit models
@@ -115,6 +117,7 @@ the per-hour NetCDF files and runs upstream of everything here.
 | Module | Contents |
 |---|---|
 | `physics.py` | Constants, `estimate_surface_pressure`, `compute_dp`, `compute_nwet_zwd`, `integrate_zwd` (single time), `compute_zwd_integrated` (whole dataset) |
+| `regions.py` | `build_spatial_regions` (land/Antarctica/elevation-band masks), `lat_band_masks` — the single source of truth for the regions `reference_offset.py` and `seasonal_offset.py` both report |
 | `stats.py` | `cos_weighted_mean` / `cos_weighted_rmse` / `spatial_corr` / `region_stats` / `error_stats` |
 | `io.py` | WB2 + ZWDX default paths, `load_surface_geopotential`, `load_land_mask`, `hour_set`, `restrict_to_shared` |
 | `plots.py` | `map_panel`, `add_map_axes`, `symmetric_vmax`, `subsample_scatter` |
@@ -123,6 +126,12 @@ All maps go through `plots.map_panel`, which block-averages fields with more tha
 360 latitudes. Downsampling by decimation (`[::2, ::2]`) aliases fine-scale
 structure — notably the orography-driven banding in the offset fields — so
 averaging is used everywhere.
+
+**Refractivity constant.** Every `physics.py` function defaults to the reduced
+`K2_PRIME` (~22.13 K/hPa), matching the training physics loss unconditionally since
+2026-09-10 — see `utils/physics_constants.py`. Pass `k2=K2` explicitly only to
+reproduce a *pre-2026-09-10* number; `reference_offset.py --also-legacy-k2` does
+exactly that for the full region/season breakdown.
 
 `zwdlib/physics.py` is the numpy/xarray twin of the torch integrator in
 [`utils/physics_zwd.py`](../../utils/physics_zwd.py), which is what actually runs

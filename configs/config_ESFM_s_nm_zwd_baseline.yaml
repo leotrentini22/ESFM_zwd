@@ -1,0 +1,40 @@
+seed: 42
+num_workers: 4
+epochs: 4
+devices: 4
+resume: true
+wnb_name: ESFM_s_nm_zwd_baseline_r2
+wnb_id: ESFM_s_nm_zwd_baseline_r2
+wnb_project: ESFM_zwd_phys
+learning_rate: 0.00005
+stabilise_level_agg: true
+variable_aggregation: true
+axial_attention: true
+num_ensemble: 1
+nll_weight: 0.0
+crps_weight: 0.0
+kernel_crps_weight: 0.0
+stats_loss_weight: 0.0
+physics_loss_weight: 0.0
+physics_loss_log_only: true
+use_resolution_specific_patch_tokenizers: false
+load_aurora_pretrain_weights: false
+log_dir: /capstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_zwd_baseline_r2
+data_sources:
+  - era5_zwd
+loss_config_name: zwd
+max_grad_norm: 1.0
+log_norms: false
+log_norm_every_n_steps: 10
+log_val_predictions_as_images: false
+disable_flashattention: false
+add_qk_norm_to_swin3d: true
+str_architecture_size: small
+strategy: ddp
+ddp_find_unused_parameters: true
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/ab016/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+kill_on_nan_detection: true
+val_data_sources:
+  - era5_zwd
+test_data_sources:
+  - era5_zwd
