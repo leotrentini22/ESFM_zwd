@@ -78,7 +78,7 @@ era5_climate:
         is_global_observation: true
         resolution: [721, 1440]
         grid_resolution: 0.25
-        co2_path: '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv'
+        co2_path: '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv'
 
 era5_climate_22to25:
     class: WeatherBench2Multi
@@ -95,7 +95,7 @@ era5_climate_22to25:
         is_global_observation: true
         resolution: [721, 1440]
         grid_resolution: 0.25
-        co2_path: '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv'
+        co2_path: '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv'
 
 cmcc:
     class: CMIP6ClimaXDataset
@@ -682,7 +682,7 @@ era5_precipERA5:
     class: WeatherBench2Raw
     path_slt: 
     batch_size: 1
-    co2_path: '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv'
+    co2_path: '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv'
     train_time_start: '1979-01-02T00:00:00'
     train_time_end: '2018-12-31T23:00:00'
     step_time_train: 3
@@ -705,7 +705,7 @@ era5_precipERA5_log:
     class: WeatherBench2Raw
     path_slt: 
     batch_size: 1
-    co2_path: '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv'
+    co2_path: '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv'
     train_time_start: '1979-01-02T00:00:00'
     train_time_end: '2018-12-31T23:00:00'
     step_time_train: 3
@@ -749,7 +749,7 @@ era5_zwd:
         grid_resolution: 0.25
         extended_vars: [zwd]
         extended_path: {
-            'zwd' : '/capstor/store/cscs/swissai/a01/ZWDX/era5/zwd_data_1h_lead_time.zarr',
+            'zwd' : '/capstor/store/cscs/swissai/ab016/ZWDX/era5/zwd_data_1h_lead_time.zarr',
         }
 
 era5_zwd_precip:
@@ -785,8 +785,8 @@ era5_zwd_precip:
         grid_resolution: 0.25
         extended_vars: [zwd, tp_mswep_log]
         extended_path: {
-            'zwd' : '/capstor/store/cscs/swissai/a01/ZWDX/era5/zwd_data_1h_lead_time.zarr',
-            'tp_mswep_log' : '/capstor/store/cscs/swissai/a122/hydrological_data/MSWEP-v280-720x1440-6h_acc_3h_sampling.zarr',
+            'zwd' : '/capstor/store/cscs/swissai/ab016/ZWDX/era5/zwd_data_1h_lead_time.zarr',
+            'tp_mswep_log' : '/capstor/store/cscs/swissai/ab016/hydrological_data/MSWEP-v280-720x1440-6h_acc_3h_sampling.zarr',
         }
 
 # No-ZWD control for the precip ablation. Identical to `era5_zwd_precip` in every
@@ -821,14 +821,14 @@ era5_precip_nozwd:
         grid_resolution: 0.25
         extended_vars: [tp_mswep_log]
         extended_path: {
-            'tp_mswep_log' : '/capstor/store/cscs/swissai/a122/hydrological_data/MSWEP-v280-720x1440-6h_acc_3h_sampling.zarr',
+            'tp_mswep_log' : '/capstor/store/cscs/swissai/ab016/hydrological_data/MSWEP-v280-720x1440-6h_acc_3h_sampling.zarr',
         }
 
 era5_newvars:
     class: WeatherBench2Raw
     path_slt:
     batch_size: 1
-    co2_path: '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv'
+    co2_path: '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv'
     train_time_start: '1979-01-02T00:00:00.000000'
     train_time_end: '2018-12-31T23:59:59.999999'
     step_time_train: 1
@@ -849,19 +849,19 @@ era5_newvars:
         grid_resolution: 0.25
         extended_vars: [tp_6hr, pe_6hr, ssr_6hr, ssrd_6hr, ttr_6hr, tsr_6hr]
         extended_path: {
-            'tp_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'pe_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'ssr_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'ssrd_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'ttr_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'tsr_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
+            'tp_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'pe_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'ssr_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'ssrd_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'ttr_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'tsr_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
         }
 
 era5_newvars_22to25:
     class: WeatherBench2Multi
     path_slt: 
     batch_size: 1
-    co2_path: '/capstor/store/cscs/swissai/a122/hydrological_data/global_annual_CO2.csv'
+    co2_path: '/capstor/store/cscs/swissai/ab016/climate_forcings/global_annual_CO2.csv'
     conf:
         name: era5_plus_accumulated_surf_vars
         path: ['swissai/weatherbench/weatherbench2_2022_2023.zarr', 'swissai/weatherbench/weatherbench2_2024_2025.zarr'] 
@@ -876,12 +876,12 @@ era5_newvars_22to25:
         grid_resolution: 0.25
         extended_vars: [tp_6hr, pe_6hr, ssr_6hr, ssrd_6hr, ttr_6hr, tsr_6hr]
         extended_path: {
-            'tp_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'pe_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'ssr_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'ssrd_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'ttr_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
-            'tsr_6hr' : '/capstor/store/cscs/swissai/a122/ERA5_surface_accumulated_6hr.zarr',
+            'tp_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'pe_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'ssr_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'ssrd_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'ttr_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
+            'tsr_6hr' : '/capstor/store/cscs/swissai/weatherbench/ERA5_surface_accumulated_6hr.zarr',
         }
 
 modis_14to20_tq:

@@ -14,8 +14,8 @@ num_workers: 2
 epochs: 4
 devices: 4
 resume: true
-wnb_name: ESFM_s_nm_precip_nozwd
-wnb_id: ESFM_s_nm_precip_nozwd
+wnb_name: ESFM_s_nm_precip_nozwd_r2
+wnb_id: ESFM_s_nm_precip_nozwd_r2
 wnb_project: ESFM_zwd_precip_phys
 learning_rate: 0.00005
 stabilise_level_agg: true
@@ -32,7 +32,7 @@ physics_loss_weight: 0.0
 physics_loss_log_only: false
 use_resolution_specific_patch_tokenizers: false
 load_aurora_pretrain_weights: false
-log_dir: /iopsstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_precip_nozwd
+log_dir: /capstor/scratch/cscs/ltrentini/ESFM_outputs/ESFM_s_nm_precip_nozwd
 data_sources:
   - era5_precip_nozwd
 loss_config_name: precip_nozwd
@@ -45,7 +45,7 @@ add_qk_norm_to_swin3d: true
 str_architecture_size: small
 strategy: ddp
 ddp_find_unused_parameters: true
-load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/a122/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
+load_custom_pretrain_weights_str: /capstor/store/cscs/swissai/ab016/ltrentini/ESFM_pretrained/ESFM_s_nm.ckpt
 kill_on_nan_detection: true
 val_data_sources:
   - era5_precip_nozwd
