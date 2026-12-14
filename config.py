@@ -284,6 +284,19 @@ def get_parser():
         help="Enable multi-(de-)tokenizers [default: False]",
     )
     parser.add_argument(
+        "--token_aggregation_attn_drop_rate",
+        type=float,
+        default=0.1,
+        help="Attention dropout for token aggregation modules in the encoder. [default: 0.1]",
+    )
+    parser.add_argument(
+        "--token_deaggregation_attn_drop_rate",
+        type=float,
+        default=0.1,
+        help="Attention dropout for decoder pressure-level deaggregation Perceivers. "
+             "Does not change encoder, self-attention, or MLP dropout. [default: 0.1]",
+    )
+    parser.add_argument(
         "--variable_aggregation",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -306,6 +319,14 @@ def get_parser():
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Applies additional qk layer norm to swin3d. [default: False]",
+    )
+    parser.add_argument(
+        "--fix_qk_norm_in_swin3d",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Bugfix for --add_qk_norm_to_swin3d: also apply the qk layer norm on the masked "
+             "(shifted-window) and non-flash attention paths. Without it, the norm is only applied "
+             "on the flash-attention path without masking. [default: False]",
     )    
 
     parser.add_argument(
